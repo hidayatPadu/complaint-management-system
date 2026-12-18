@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace ComplaintManagementSystem;
+namespace ComplaintManagementSystem.Data;
 
 public sealed class AppDbContext : DbContext
 {

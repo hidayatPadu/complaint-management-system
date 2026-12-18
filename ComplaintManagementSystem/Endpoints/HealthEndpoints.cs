@@ -1,22 +1,15 @@
-using ComplaintManagementSystem.Interfaces;
+using ComplaintManagementSystem.Data;
 using ComplaintManagementSystem.Models;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 
 namespace ComplaintManagementSystem.Endpoints;
 
-public static class ApiEndpoints
+public static class HealthEndpoints
 {
-    public static void MapAllEndpoints(this WebApplication app)
+    public static void MapHealthEndpoints(this WebApplication app)
     {
-        app.MapPost("/api/tokens", GenerateToken);
         app.MapGet("/api/health/db", CheckDatabaseAsync);
-    }
-
-    private static Ok<TokenResponse> GenerateToken(Pelajar pelajar, IJwtTokenService jwtService)
-    {
-        string token = jwtService.GenerateToken(pelajar.Id!.Value.ToString(), pelajar.Nama!);
-        return TypedResults.Ok(new TokenResponse(token));
     }
 
     private static async Task<Results<Ok<DatabaseHealthResponse>, StatusCodeHttpResult>> CheckDatabaseAsync(
@@ -33,3 +26,4 @@ public static class ApiEndpoints
         return TypedResults.Ok(new DatabaseHealthResponse("Connected", databaseName));
     }
 }
+

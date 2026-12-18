@@ -1,29 +1,11 @@
-using System.ComponentModel.DataAnnotations;
 using System.Text;
+using ComplaintManagementSystem.Configuration;
+using ComplaintManagementSystem.Interfaces;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using ComplaintManagementSystem.Interfaces;
 
-namespace ComplaintManagementSystem;
-
-public sealed class JwtOptions
-{
-    public const string SectionName = "Jwt";
-
-    [Required(ErrorMessage = "Jwt:SecretKey wajib ditetapkan (guna User Secrets atau Environment Variable)")]
-    [MinLength(32, ErrorMessage = "Jwt:SecretKey mesti sekurang-kurangnya 32 aksara untuk HS256")]
-    public string SecretKey { get; init; } = string.Empty;
-
-    [Required]
-    public string Issuer { get; init; } = string.Empty;
-
-    [Required]
-    public string Audience { get; init; } = string.Empty;
-
-    [Range(1, 1440)]
-    public int ExpireMinutes { get; init; } = 60;
-}
+namespace ComplaintManagementSystem.Services;
 
 public sealed class JwtTokenGeneratorV1 : IJwtTokenService
 {
@@ -32,21 +14,21 @@ public sealed class JwtTokenGeneratorV1 : IJwtTokenService
     private readonly JwtOptions _options;
     private readonly TimeProvider _timeProvider;
 
-    public JwtTokenGeneratorV1(IOptions<JwtOptions> option, TimeProvider timeProvider)
+    public JwtTokenGeneratorV1(IOptions<JwtOptions> options, TimeProvider timeProvider)
     {
-        _options = option.Value;
+        _options = options.Value;
         _timeProvider = timeProvider;
 
         // Kunci dan SigningCredentials dibina sekali sahaja (Singleton) untuk prestasi maksimum.
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SecretKey));
+        SymmetricSecurityKey key = new(Encoding.UTF8.GetBytes(_options.SecretKey));
         _credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
     }
 
     public string GenerateToken(string userId, string nama)
     {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
 
-        var descriptor = new SecurityTokenDescriptor
+        SecurityTokenDescriptor descriptor = new()
         {
             Claims = new Dictionary<string, object>(3)
             {

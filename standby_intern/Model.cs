@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace standby_intern.Models;
 
@@ -13,4 +14,10 @@ public class Pelajar
     [Required(ErrorMessage = "Tarikh lahir wajib diisi")]
     public DateTime? DateOfBirth { get; set; }
 }
+
+public sealed record TokenResponse(string Token);
+
+[JsonSerializable(typeof(Pelajar))]
+[JsonSerializable(typeof(TokenResponse))]
+internal partial class AppJsonContext : JsonSerializerContext;
 

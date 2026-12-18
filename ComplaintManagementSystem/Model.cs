@@ -15,9 +15,14 @@ public class Pelajar
     public DateTime? DateOfBirth { get; set; }
 }
 
+
+
 public sealed record TokenResponse(string Token);
+
+public sealed record DatabaseHealthResponse(string Status, string Database);
 
 [JsonSerializable(typeof(Pelajar))]
 [JsonSerializable(typeof(TokenResponse))]
+[JsonSerializable(typeof(DatabaseHealthResponse))]
 internal partial class AppJsonContext : JsonSerializerContext;
 

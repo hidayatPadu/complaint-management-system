@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
-namespace standby_intern.Models;
+namespace ComplaintManagementSystem.Models;
 
 public class Pelajar
 {

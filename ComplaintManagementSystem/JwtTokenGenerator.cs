@@ -3,9 +3,9 @@ using System.Text;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using standby_intern.Interfaces;
+using ComplaintManagementSystem.Interfaces;
 
-namespace standby_intern;
+namespace ComplaintManagementSystem;
 
 public sealed class JwtOptions
 {

@@ -1,7 +1,7 @@
-using standby_intern.Interfaces;
-using standby_intern.Models;
+using ComplaintManagementSystem.Interfaces;
+using ComplaintManagementSystem.Models;
 
-namespace standby_intern.Endpoints;
+namespace ComplaintManagementSystem.Endpoints;
 
 public static class ApiEndpoints
 {

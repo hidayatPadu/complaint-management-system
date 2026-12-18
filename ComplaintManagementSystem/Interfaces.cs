@@ -1,4 +1,4 @@
-namespace standby_intern.Interfaces;
+namespace ComplaintManagementSystem.Interfaces;
 
 public interface IJwtTokenService
 {

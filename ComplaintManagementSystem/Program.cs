@@ -1,7 +1,7 @@
-using standby_intern;
-using standby_intern.Endpoints;
-using standby_intern.Interfaces;
-using standby_intern.Models;
+using ComplaintManagementSystem;
+using ComplaintManagementSystem.Endpoints;
+using ComplaintManagementSystem.Interfaces;
+using ComplaintManagementSystem.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 

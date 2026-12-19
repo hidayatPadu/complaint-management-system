@@ -35,3 +35,6 @@ bld/
 .DS_Store
 Thumbs.db
 
+# Local uploaded complaint images (development)
+AppData/
+

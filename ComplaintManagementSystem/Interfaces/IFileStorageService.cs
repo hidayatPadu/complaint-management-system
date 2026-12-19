@@ -1,10 +1,11 @@
-using ComplaintManagementSystem.Models;
+using ComplaintManagementSystem.Models.Aduan;
+using ComplaintManagementSystem.Models.Common;
 
 namespace ComplaintManagementSystem.Interfaces;
 
 public interface IFileStorageService
 {
-    Task<ImageSaveResult> SaveImageAsync(
+    Task<ServiceResult<StoredImage>> SaveImageAsync(
         Stream fileStream,
         long fileLength,
         CancellationToken cancellationToken = default);
@@ -17,4 +18,3 @@ public interface IFileStorageService
         string storageKey,
         CancellationToken cancellationToken = default);
 }
-

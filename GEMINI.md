@@ -6,5 +6,5 @@
 - Ikut convention penulisan rasmi C# .NET 11.
 - Saya nak design kan database supaya mengikut acuan betul-betul scalability, maintainability, performance, dan security
 - pastikan setiap file dalam projek ini dibahagikan dengan jelas mengikut fungsi dan tanggungjawabnya.
-- gunakan design pattern dan architecture yang sesuai untuk memastikan projek ini mudah untuk dikembangkan dan diselenggara.
+- gunakan design pattern dan architecture pattern yang sesuai untuk memastikan projek ini mudah untuk dikembangkan dan diselenggara.
 - saya sehaluan dengan pemikiran .Net modern, saya mahukan best practice dalam setiap aspek pembangunan projek ini.

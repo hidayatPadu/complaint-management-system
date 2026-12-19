@@ -1,19 +1,22 @@
-using ComplaintManagementSystem.Models;
+using ComplaintManagementSystem.Models.Admin;
+using ComplaintManagementSystem.Models.Aduan;
+using ComplaintManagementSystem.Models.Common;
 
 namespace ComplaintManagementSystem.Interfaces;
 
 public interface IAduanService
 {
-    Task<CreateAduanResult> CreateAsync(
+    Task<ServiceResult<AduanResponse>> CreateAsync(
         Guid pelajarId,
         string? description,
         ImageUploadInput? gambar,
         CancellationToken cancellationToken = default);
 
-    Task<PagedResponse<AduanResponse>> GetByPelajarAsync(
+    Task<ServiceResult<PagedResponse<AduanResponse>>> GetByPelajarAsync(
         Guid pelajarId,
         int page,
         int pageSize,
+        string? status = null,
         CancellationToken cancellationToken = default);
 
     Task<AduanResponse?> GetByIdRujukanAsync(
@@ -25,5 +28,27 @@ public interface IAduanService
         Guid pelajarId,
         string idRujukan,
         CancellationToken cancellationToken = default);
-}
 
+    Task<ServiceResult<PagedResponse<AdminAduanResponse>>> GetAllForAdminAsync(
+        Guid adminId,
+        int page,
+        int pageSize,
+        string? status = null,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AdminAduanResponse>> GetByIdRujukanForAdminAsync(
+        Guid adminId,
+        string idRujukan,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AduanImageResult>> OpenGambarForAdminAsync(
+        Guid adminId,
+        string idRujukan,
+        CancellationToken cancellationToken = default);
+
+    Task<ServiceResult<AdminAduanResponse>> UpdateStatusAsync(
+        Guid adminId,
+        string idRujukan,
+        UpdateAduanStatusRequest request,
+        CancellationToken cancellationToken = default);
+}

@@ -38,3 +38,6 @@ Thumbs.db
 # Local uploaded complaint images (development)
 AppData/
 
+# BenchmarkDotNet output artifacts
+BenchmarkDotNet.Artifacts/
+

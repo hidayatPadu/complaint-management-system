@@ -10,6 +10,10 @@ public sealed class AduanPelajar
 
     public string Description { get; set; } = string.Empty;
 
+    public StatusAduan Status { get; set; } = StatusAduan.Baru;
+
+    public string? CatatanAdmin { get; set; }
+
     public string? GambarPath { get; set; }
 
     public string? GambarContentType { get; set; }
@@ -19,5 +23,7 @@ public sealed class AduanPelajar
     public DateTime? UpdatedAtUtc { get; set; }
 
     public byte[] RowVersion { get; set; } = [];
+
+    public Pelajar Pelajar { get; set; } = null!;
 }
 

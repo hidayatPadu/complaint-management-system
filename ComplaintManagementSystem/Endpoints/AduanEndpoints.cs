@@ -1,9 +1,11 @@
 using System.Security.Claims;
+using ComplaintManagementSystem.Configuration;
+using ComplaintManagementSystem.Extensions;
 using ComplaintManagementSystem.Interfaces;
-using ComplaintManagementSystem.Models;
+using ComplaintManagementSystem.Models.Aduan;
+using ComplaintManagementSystem.Models.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace ComplaintManagementSystem.Endpoints;
 
@@ -14,8 +16,9 @@ public static class AduanEndpoints
     public static void MapAduanEndpoints(this WebApplication app)
     {
         RouteGroupBuilder group = app
-            .MapGroup("/api/aduan")
-            .RequireAuthorization();
+            .MapGroup("/api/student/aduan")
+            .RequireAuthorization(AppPolicies.PelajarSah)
+            .RequireRateLimiting(AppPolicies.ApiGeneralRateLimit);
 
         // DisableAntiforgery selamat di sini kerana API guna JWT Bearer (stateless), bukan cookie.
         group.MapPost("/", CreateAduanAsync)
@@ -34,7 +37,7 @@ public static class AduanEndpoints
         IAduanService aduanService,
         CancellationToken cancellationToken)
     {
-        if (!TryGetPelajarId(user, out Guid pelajarId))
+        if (!user.TryGetPelajarId(out Guid pelajarId))
         {
             return TypedResults.Unauthorized();
         }
@@ -44,7 +47,7 @@ public static class AduanEndpoints
             ? new ImageUploadInput(gambarStream, gambar.Length)
             : null;
 
-        CreateAduanResult result = await aduanService.CreateAsync(
+        ServiceResult<AduanResponse> result = await aduanService.CreateAsync(
             pelajarId,
             description,
             imageInput,
@@ -58,29 +61,39 @@ public static class AduanEndpoints
             });
         }
 
-        AduanResponse created = result.Aduan!;
-        return TypedResults.Created($"/api/aduan/{created.IdRujukan}", created);
+        AduanResponse created = result.Value!;
+        return TypedResults.Created($"/api/student/aduan/{created.IdRujukan}", created);
     }
 
-    private static async Task<Results<Ok<PagedResponse<AduanResponse>>, UnauthorizedHttpResult>> GetMyAduanAsync(
+    private static async Task<Results<Ok<PagedResponse<AduanResponse>>, ValidationProblem, UnauthorizedHttpResult>> GetMyAduanAsync(
         ClaimsPrincipal user,
         IAduanService aduanService,
         int page = 1,
         int pageSize = 20,
+        string? status = null,
         CancellationToken cancellationToken = default)
     {
-        if (!TryGetPelajarId(user, out Guid pelajarId))
+        if (!user.TryGetPelajarId(out Guid pelajarId))
         {
             return TypedResults.Unauthorized();
         }
 
-        PagedResponse<AduanResponse> response = await aduanService.GetByPelajarAsync(
+        ServiceResult<PagedResponse<AduanResponse>> result = await aduanService.GetByPelajarAsync(
             pelajarId,
             page,
             pageSize,
+            status,
             cancellationToken);
 
-        return TypedResults.Ok(response);
+        if (!result.IsSuccess)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["status"] = [result.ErrorMessage!]
+            });
+        }
+
+        return TypedResults.Ok(result.Value!);
     }
 
     private static async Task<Results<Ok<AduanResponse>, NotFound, UnauthorizedHttpResult>> GetAduanByIdRujukanAsync(
@@ -89,7 +102,7 @@ public static class AduanEndpoints
         IAduanService aduanService,
         CancellationToken cancellationToken)
     {
-        if (!TryGetPelajarId(user, out Guid pelajarId))
+        if (!user.TryGetPelajarId(out Guid pelajarId))
         {
             return TypedResults.Unauthorized();
         }
@@ -111,7 +124,7 @@ public static class AduanEndpoints
         IAduanService aduanService,
         CancellationToken cancellationToken)
     {
-        if (!TryGetPelajarId(user, out Guid pelajarId))
+        if (!user.TryGetPelajarId(out Guid pelajarId))
         {
             return TypedResults.Unauthorized();
         }
@@ -131,11 +144,4 @@ public static class AduanEndpoints
 
         return TypedResults.File(image.Content, contentType: image.ContentType);
     }
-
-    private static bool TryGetPelajarId(ClaimsPrincipal user, out Guid pelajarId)
-    {
-        string? subjectClaim = user.FindFirstValue(JwtRegisteredClaimNames.Sub);
-        return Guid.TryParse(subjectClaim, out pelajarId) && pelajarId != Guid.Empty;
-    }
 }
-

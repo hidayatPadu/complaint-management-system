@@ -1,7 +1,8 @@
+using ComplaintManagementSystem.Models.Common;
+
 namespace ComplaintManagementSystem.Interfaces;
 
 public interface IJwtTokenService
 {
-    string GenerateToken(string userId, string nama);
+    GeneratedToken GenerateToken(Guid userId, string nama, string role);
 }
-

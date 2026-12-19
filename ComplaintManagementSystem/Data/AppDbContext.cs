@@ -10,6 +10,10 @@ public sealed class AppDbContext : DbContext
     {
     }
 
+    public DbSet<Admin> Admin => Set<Admin>();
+
+    public DbSet<Pelajar> Pelajar => Set<Pelajar>();
+
     public DbSet<AduanPelajar> AduanPelajar => Set<AduanPelajar>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

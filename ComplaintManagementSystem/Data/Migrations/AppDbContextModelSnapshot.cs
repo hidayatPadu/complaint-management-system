@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219045032_AddAduanPelajarTable";
+    public override string LastMigrationId => "20261219140148_OptimizeQueryIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,10 +27,67 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+        modelBuilder.Entity("ComplaintManagementSystem.Data.Entities.Admin", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("datetime2(3)");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<bool>("IsActive")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(true);
+
+                b.Property<string>("Nama")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("nvarchar(150)");
+
+                b.Property<string>("PasswordHash")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("nvarchar(512)");
+
+                b.Property<byte[]>("RowVersion")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("datetime2(3)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Email")
+                    .IsUnique()
+                    .HasDatabaseName("UX_Admin_Email");
+
+                b.ToTable("Admin", t =>
+                    {
+                        t.HasCheckConstraint("CK_Admin_Email_NotBlank", "LEN(LTRIM(RTRIM([Email]))) > 0 AND [Email] LIKE N'%_@_%._%'");
+
+                        t.HasCheckConstraint("CK_Admin_Nama_NotBlank", "LEN(LTRIM(RTRIM([Nama]))) > 0");
+
+                        t.HasCheckConstraint("CK_Admin_PasswordHash_NotBlank", "LEN(LTRIM(RTRIM([PasswordHash]))) > 0");
+                    });
+            });
+
         modelBuilder.Entity("ComplaintManagementSystem.Data.Entities.AduanPelajar", b =>
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CatatanAdmin")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
 
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("datetime2(3)");
@@ -62,10 +119,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("rowversion");
 
+                b.Property<byte>("Status")
+                    .HasColumnType("tinyint");
+
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("datetime2(3)");
 
                 b.HasKey("Id");
+
+                b.HasIndex("CreatedAtUtc")
+                    .IsDescending()
+                    .HasDatabaseName("IX_AduanPelajar_CreatedAtUtc");
 
                 b.HasIndex("IdRujukan")
                     .IsUnique()
@@ -75,14 +139,116 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsDescending(false, true)
                     .HasDatabaseName("IX_AduanPelajar_PelajarId_CreatedAtUtc");
 
+                b.HasIndex("Status", "CreatedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("IX_AduanPelajar_Status_CreatedAtUtc");
+
+                b.HasIndex("PelajarId", "Status", "CreatedAtUtc")
+                    .IsDescending(false, false, true)
+                    .HasDatabaseName("IX_AduanPelajar_PelajarId_Status_CreatedAtUtc");
+
                 b.ToTable("AduanPelajar", t =>
                     {
+                        t.HasCheckConstraint("CK_AduanPelajar_CatatanAdmin_NotBlank", "[CatatanAdmin] IS NULL OR LEN(LTRIM(RTRIM([CatatanAdmin]))) > 0");
+
                         t.HasCheckConstraint("CK_AduanPelajar_Description_NotBlank", "LEN(LTRIM(RTRIM([Description]))) > 0");
 
                         t.HasCheckConstraint("CK_AduanPelajar_GambarContentType_Allowed", "[GambarContentType] IS NULL OR [GambarContentType] IN (N'image/jpeg', N'image/png', N'image/webp')");
 
                         t.HasCheckConstraint("CK_AduanPelajar_Gambar_Pair", "([GambarPath] IS NULL AND [GambarContentType] IS NULL) OR ([GambarPath] IS NOT NULL AND [GambarContentType] IS NOT NULL)");
+
+                        t.HasCheckConstraint("CK_AduanPelajar_Status_Valid", "[Status] IN (0, 1, 2, 3)");
                     });
+            });
+
+        modelBuilder.Entity("ComplaintManagementSystem.Data.Entities.Pelajar", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("datetime2(3)");
+
+                b.Property<DateOnly>("DateOfBirth")
+                    .HasColumnType("date");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<bool>("IsActive")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(true);
+
+                b.Property<string>("Nama")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("nvarchar(150)");
+
+                b.Property<string>("NoMatrik")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("nvarchar(32)");
+
+                b.Property<string>("PasswordHash")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("nvarchar(512)");
+
+                b.Property<byte[]>("RowVersion")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("datetime2(3)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedAtUtc")
+                    .IsDescending()
+                    .HasDatabaseName("IX_Pelajar_CreatedAtUtc");
+
+                b.HasIndex("Email")
+                    .IsUnique()
+                    .HasDatabaseName("UX_Pelajar_Email");
+
+                b.HasIndex("NoMatrik")
+                    .IsUnique()
+                    .HasDatabaseName("UX_Pelajar_NoMatrik");
+
+                b.ToTable("Pelajar", t =>
+                    {
+                        t.HasCheckConstraint("CK_Pelajar_DateOfBirth_Valid", "[DateOfBirth] >= '1900-01-01'");
+
+                        t.HasCheckConstraint("CK_Pelajar_Email_NotBlank", "LEN(LTRIM(RTRIM([Email]))) > 0 AND [Email] LIKE N'%_@_%._%'");
+
+                        t.HasCheckConstraint("CK_Pelajar_Nama_NotBlank", "LEN(LTRIM(RTRIM([Nama]))) > 0");
+
+                        t.HasCheckConstraint("CK_Pelajar_NoMatrik_NotBlank", "LEN(LTRIM(RTRIM([NoMatrik]))) > 0");
+
+                        t.HasCheckConstraint("CK_Pelajar_PasswordHash_NotBlank", "LEN(LTRIM(RTRIM([PasswordHash]))) > 0");
+                    });
+            });
+
+        modelBuilder.Entity("ComplaintManagementSystem.Data.Entities.AduanPelajar", b =>
+            {
+                b.HasOne("ComplaintManagementSystem.Data.Entities.Pelajar", "Pelajar")
+                    .WithMany("SenaraiAduan")
+                    .HasForeignKey("PelajarId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_AduanPelajar_Pelajar_PelajarId");
+
+                b.Navigation("Pelajar");
+            });
+
+        modelBuilder.Entity("ComplaintManagementSystem.Data.Entities.Pelajar", b =>
+            {
+                b.Navigation("SenaraiAduan");
             });
 #pragma warning restore 612, 618
     }

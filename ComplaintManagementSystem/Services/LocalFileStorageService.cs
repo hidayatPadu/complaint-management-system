@@ -1,7 +1,8 @@
 using System.Buffers;
 using ComplaintManagementSystem.Configuration;
 using ComplaintManagementSystem.Interfaces;
-using ComplaintManagementSystem.Models;
+using ComplaintManagementSystem.Models.Aduan;
+using ComplaintManagementSystem.Models.Common;
 using Microsoft.Extensions.Options;
 
 namespace ComplaintManagementSystem.Services;
@@ -39,19 +40,19 @@ public sealed class LocalFileStorageService : IFileStorageService
             : rootFullPath + Path.DirectorySeparatorChar;
     }
 
-    public async Task<ImageSaveResult> SaveImageAsync(
+    public async Task<ServiceResult<StoredImage>> SaveImageAsync(
         Stream fileStream,
         long fileLength,
         CancellationToken cancellationToken = default)
     {
         if (fileLength <= 0)
         {
-            return ImageSaveResult.Failure("Fail gambar tidak boleh kosong.");
+            return ServiceResult<StoredImage>.Validation("Fail gambar tidak boleh kosong.");
         }
 
         if (fileLength > _options.MaxFileSizeBytes)
         {
-            return ImageSaveResult.Failure(
+            return ServiceResult<StoredImage>.Validation(
                 $"Saiz gambar melebihi had maksimum {_options.MaxFileSizeBytes / (1024 * 1024)} MB.");
         }
 
@@ -64,7 +65,7 @@ public sealed class LocalFileStorageService : IFileStorageService
 
         if (!TryDetectImageFormat(headerBuffer.AsSpan(0, headerBytesRead), out string contentType, out string extension))
         {
-            return ImageSaveResult.Failure("Format gambar tidak sah. Hanya JPEG, PNG, dan WebP dibenarkan.");
+            return ServiceResult<StoredImage>.Validation("Format gambar tidak sah. Hanya JPEG, PNG, dan WebP dibenarkan.");
         }
 
         DateTimeOffset nowUtc = _timeProvider.GetUtcNow();
@@ -72,7 +73,7 @@ public sealed class LocalFileStorageService : IFileStorageService
 
         if (!TryResolveSafePath(storageKey, out string destinationPath))
         {
-            return ImageSaveResult.Failure("Lokasi simpanan gambar tidak sah.");
+            return ServiceResult<StoredImage>.Validation("Lokasi simpanan gambar tidak sah.");
         }
 
         string? parentDirectory = Path.GetDirectoryName(destinationPath);
@@ -110,7 +111,7 @@ public sealed class LocalFileStorageService : IFileStorageService
                 totalBytesWritten += bytesRead;
                 if (totalBytesWritten > _options.MaxFileSizeBytes)
                 {
-                    return ImageSaveResult.Failure(
+                    return ServiceResult<StoredImage>.Validation(
                         $"Saiz gambar melebihi had maksimum {_options.MaxFileSizeBytes / (1024 * 1024)} MB.");
                 }
 
@@ -119,7 +120,7 @@ public sealed class LocalFileStorageService : IFileStorageService
 
             await destinationStream.FlushAsync(cancellationToken);
             writeSucceeded = true;
-            return ImageSaveResult.Success(storageKey, contentType);
+            return ServiceResult<StoredImage>.Success(new StoredImage(storageKey, contentType));
         }
         finally
         {

@@ -1,4 +1,4 @@
-namespace ComplaintManagementSystem.Models;
+namespace ComplaintManagementSystem.Models.Common;
 
 public sealed record PagedResponse<T>(
     IReadOnlyList<T> Items,

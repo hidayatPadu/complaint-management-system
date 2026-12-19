@@ -21,6 +21,14 @@ public sealed class AduanPelajarConfiguration : IEntityTypeConfiguration<AduanPe
             tableBuilder.HasCheckConstraint(
                 "CK_AduanPelajar_GambarContentType_Allowed",
                 "[GambarContentType] IS NULL OR [GambarContentType] IN (N'image/jpeg', N'image/png', N'image/webp')");
+
+            tableBuilder.HasCheckConstraint(
+                "CK_AduanPelajar_Status_Valid",
+                "[Status] IN (0, 1, 2, 3)");
+
+            tableBuilder.HasCheckConstraint(
+                "CK_AduanPelajar_CatatanAdmin_NotBlank",
+                "[CatatanAdmin] IS NULL OR LEN(LTRIM(RTRIM([CatatanAdmin]))) > 0");
         });
 
         builder.HasKey(aduan => aduan.Id);
@@ -43,9 +51,29 @@ public sealed class AduanPelajarConfiguration : IEntityTypeConfiguration<AduanPe
             .IsDescending(false, true)
             .HasDatabaseName("IX_AduanPelajar_PelajarId_CreatedAtUtc");
 
+        builder.HasIndex(aduan => new { aduan.PelajarId, aduan.Status, aduan.CreatedAtUtc })
+            .IsDescending(false, false, true)
+            .HasDatabaseName("IX_AduanPelajar_PelajarId_Status_CreatedAtUtc");
+
         builder.Property(aduan => aduan.Description)
             .HasMaxLength(2000)
             .IsRequired();
+
+        builder.Property(aduan => aduan.Status)
+            .HasColumnType("tinyint")
+            .IsRequired();
+
+        builder.HasIndex(aduan => new { aduan.Status, aduan.CreatedAtUtc })
+            .IsDescending(false, true)
+            .HasDatabaseName("IX_AduanPelajar_Status_CreatedAtUtc");
+
+        builder.HasIndex(aduan => aduan.CreatedAtUtc)
+            .IsDescending()
+            .HasDatabaseName("IX_AduanPelajar_CreatedAtUtc");
+
+        builder.Property(aduan => aduan.CatatanAdmin)
+            .HasMaxLength(1000)
+            .IsRequired(false);
 
         builder.Property(aduan => aduan.GambarPath)
             .HasMaxLength(260)
@@ -65,6 +93,12 @@ public sealed class AduanPelajarConfiguration : IEntityTypeConfiguration<AduanPe
 
         builder.Property(aduan => aduan.RowVersion)
             .IsRowVersion();
+
+        builder.HasOne(aduan => aduan.Pelajar)
+            .WithMany(pelajar => pelajar.SenaraiAduan)
+            .HasForeignKey(aduan => aduan.PelajarId)
+            .HasConstraintName("FK_AduanPelajar_Pelajar_PelajarId")
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 

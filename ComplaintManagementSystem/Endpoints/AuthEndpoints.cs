@@ -1,6 +1,4 @@
-using System.Security.Claims;
 using ComplaintManagementSystem.Configuration;
-using ComplaintManagementSystem.Extensions;
 using ComplaintManagementSystem.Interfaces;
 using ComplaintManagementSystem.Models.Auth;
 using ComplaintManagementSystem.Models.Common;
@@ -11,20 +9,45 @@ namespace ComplaintManagementSystem.Endpoints;
 
 public static class AuthEndpoints
 {
-    private const long MaxLoginRequestBytes = 16 * 1024;
+    private const long MaxAuthRequestBytes = 16 * 1024;
 
     public static void MapAuthEndpoints(this WebApplication app)
     {
         RouteGroupBuilder group = app.MapGroup("/api/student");
 
+        group.MapPost("/register", RegisterAsync)
+            .AllowAnonymous()
+            .RequireRateLimiting(AppPolicies.AuthRegisterRateLimit)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxAuthRequestBytes));
+
         group.MapPost("/login", LoginAsync)
             .AllowAnonymous()
             .RequireRateLimiting(AppPolicies.AuthLoginRateLimit)
-            .WithMetadata(new RequestSizeLimitAttribute(MaxLoginRequestBytes));
+            .WithMetadata(new RequestSizeLimitAttribute(MaxAuthRequestBytes));
+    }
 
-        group.MapGet("/me", GetCurrentPelajarAsync)
-            .RequireAuthorization(AppPolicies.PelajarSah)
-            .RequireRateLimiting(AppPolicies.ApiGeneralRateLimit);
+    private static async Task<Results<Created<AuthTokenResponse<PelajarProfileResponse>>, ValidationProblem, ProblemHttpResult>> RegisterAsync(
+        RegisterRequest request,
+        IAuthService authService,
+        CancellationToken cancellationToken)
+    {
+        ServiceResult<AuthTokenResponse<PelajarProfileResponse>> result =
+            await authService.RegisterAsync(request, cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return result.ErrorType == ResultErrorType.Conflict
+                ? TypedResults.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Konflik data",
+                    detail: result.ErrorMessage)
+                : TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["register"] = [result.ErrorMessage!]
+                });
+        }
+
+        return TypedResults.Created((string?)null, result.Value!);
     }
 
     private static async Task<Results<Ok<AuthTokenResponse<PelajarProfileResponse>>, ProblemHttpResult>> LoginAsync(
@@ -44,24 +67,5 @@ public static class AuthEndpoints
         }
 
         return TypedResults.Ok(result.Value!);
-    }
-
-    private static async Task<Results<Ok<PelajarProfileResponse>, UnauthorizedHttpResult>> GetCurrentPelajarAsync(
-        ClaimsPrincipal user,
-        IAuthService authService,
-        CancellationToken cancellationToken)
-    {
-        if (!user.TryGetPelajarId(out Guid pelajarId))
-        {
-            return TypedResults.Unauthorized();
-        }
-
-        PelajarProfileResponse? profile = await authService.GetProfileAsync(pelajarId, cancellationToken);
-        if (profile is null)
-        {
-            return TypedResults.Unauthorized();
-        }
-
-        return TypedResults.Ok(profile);
     }
 }

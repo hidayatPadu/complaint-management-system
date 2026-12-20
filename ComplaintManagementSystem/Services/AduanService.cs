@@ -18,6 +18,7 @@ public sealed class AduanService : IAduanService
     private const int ReferenceCodeRandomLength = 8;
     private const string ReferenceCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     private const string AdminUnauthorizedMessage = "Akaun admin tidak sah atau tidak aktif.";
+    private const string PelajarUnauthorizedMessage = "Akaun pelajar tidak sah atau tidak aktif.";
     private const string InvalidStatusMessage = "Status aduan tidak sah. Nilai dibenarkan: Baru, DalamProses, Selesai, Ditolak.";
 
     private readonly AppDbContext _dbContext;
@@ -43,6 +44,11 @@ public sealed class AduanService : IAduanService
         ImageUploadInput? gambar,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsPelajarActiveAsync(pelajarId, cancellationToken))
+        {
+            return ServiceResult<AduanResponse>.Unauthorized(PelajarUnauthorizedMessage);
+        }
+
         string? validationError = ValidateText(
             description,
             MaxDescriptionLength,
@@ -53,15 +59,6 @@ public sealed class AduanService : IAduanService
         if (validationError is not null)
         {
             return ServiceResult<AduanResponse>.Validation(validationError);
-        }
-
-        bool pelajarAktifWujud = await _dbContext.Pelajar
-            .AsNoTracking()
-            .AnyAsync(pelajar => pelajar.Id == pelajarId && pelajar.IsActive, cancellationToken);
-
-        if (!pelajarAktifWujud)
-        {
-            return ServiceResult<AduanResponse>.Validation("Akaun pelajar tidak sah atau tidak aktif.");
         }
 
         string? storedGambarPath = null;
@@ -126,6 +123,11 @@ public sealed class AduanService : IAduanService
         string? status = null,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsPelajarActiveAsync(pelajarId, cancellationToken))
+        {
+            return ServiceResult<PagedResponse<AduanResponse>>.Unauthorized(PelajarUnauthorizedMessage);
+        }
+
         if (!TryParseStatusFilter(status, out StatusAduan? statusFilter))
         {
             return ServiceResult<PagedResponse<AduanResponse>>.Validation(InvalidStatusMessage);
@@ -182,15 +184,20 @@ public sealed class AduanService : IAduanService
             new PagedResponse<AduanResponse>(items, normalizedPage, normalizedPageSize, totalCount));
     }
 
-    public async Task<AduanResponse?> GetByIdRujukanAsync(
+    public async Task<ServiceResult<AduanResponse>> GetByIdRujukanAsync(
         Guid pelajarId,
         string idRujukan,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsPelajarActiveAsync(pelajarId, cancellationToken))
+        {
+            return ServiceResult<AduanResponse>.Unauthorized(PelajarUnauthorizedMessage);
+        }
+
         string normalizedIdRujukan = idRujukan.Trim().ToUpperInvariant();
         if (string.IsNullOrEmpty(normalizedIdRujukan))
         {
-            return null;
+            return ServiceResult<AduanResponse>.NotFound("Aduan tidak dijumpai.");
         }
 
         var row = await _dbContext.AduanPelajar
@@ -212,31 +219,37 @@ public sealed class AduanService : IAduanService
 
         if (row is null)
         {
-            return null;
+            return ServiceResult<AduanResponse>.NotFound("Aduan tidak dijumpai.");
         }
 
-        return new AduanResponse(
-            row.Id,
-            row.IdRujukan,
-            row.PelajarId,
-            row.Description,
-            row.Status.ToString(),
-            row.CatatanAdmin,
-            row.AdaGambar,
-            row.AdaGambar ? $"/api/student/aduan/{row.IdRujukan}/gambar" : null,
-            row.CreatedAtUtc,
-            row.UpdatedAtUtc);
+        return ServiceResult<AduanResponse>.Success(
+            new AduanResponse(
+                row.Id,
+                row.IdRujukan,
+                row.PelajarId,
+                row.Description,
+                row.Status.ToString(),
+                row.CatatanAdmin,
+                row.AdaGambar,
+                row.AdaGambar ? $"/api/student/aduan/{row.IdRujukan}/gambar" : null,
+                row.CreatedAtUtc,
+                row.UpdatedAtUtc));
     }
 
-    public async Task<AduanImageResult?> OpenGambarAsync(
+    public async Task<ServiceResult<AduanImageResult>> OpenGambarAsync(
         Guid pelajarId,
         string idRujukan,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsPelajarActiveAsync(pelajarId, cancellationToken))
+        {
+            return ServiceResult<AduanImageResult>.Unauthorized(PelajarUnauthorizedMessage);
+        }
+
         string normalizedIdRujukan = idRujukan.Trim().ToUpperInvariant();
         if (string.IsNullOrEmpty(normalizedIdRujukan))
         {
-            return null;
+            return ServiceResult<AduanImageResult>.NotFound("Gambar aduan tidak dijumpai.");
         }
 
         var gambarMetadata = await _dbContext.AduanPelajar
@@ -255,14 +268,18 @@ public sealed class AduanService : IAduanService
 
         if (gambarMetadata is null)
         {
-            return null;
+            return ServiceResult<AduanImageResult>.NotFound("Gambar aduan tidak dijumpai.");
         }
 
-        return await OpenImageStreamAsync(
+        AduanImageResult? image = await OpenImageStreamAsync(
             normalizedIdRujukan,
             gambarMetadata.GambarPath!,
             gambarMetadata.GambarContentType!,
             cancellationToken);
+
+        return image is not null
+            ? ServiceResult<AduanImageResult>.Success(image)
+            : ServiceResult<AduanImageResult>.NotFound("Gambar aduan tidak dijumpai.");
     }
 
     public async Task<ServiceResult<PagedResponse<AdminAduanResponse>>> GetAllForAdminAsync(
@@ -310,7 +327,8 @@ public sealed class AduanService : IAduanService
                 aduan.CatatanAdmin,
                 AdaGambar = aduan.GambarPath != null,
                 aduan.CreatedAtUtc,
-                aduan.UpdatedAtUtc
+                aduan.UpdatedAtUtc,
+                aduan.RowVersion
             })
             .ToListAsync(cancellationToken);
 
@@ -327,7 +345,8 @@ public sealed class AduanService : IAduanService
                 row.AdaGambar,
                 row.AdaGambar ? $"/api/admin/aduan/{row.IdRujukan}/gambar" : null,
                 row.CreatedAtUtc,
-                row.UpdatedAtUtc))
+                row.UpdatedAtUtc,
+                RowVersionToken.Encode(row.RowVersion)))
             .ToList();
 
         return ServiceResult<PagedResponse<AdminAduanResponse>>.Success(
@@ -365,7 +384,8 @@ public sealed class AduanService : IAduanService
                 aduan.CatatanAdmin,
                 AdaGambar = aduan.GambarPath != null,
                 aduan.CreatedAtUtc,
-                aduan.UpdatedAtUtc
+                aduan.UpdatedAtUtc,
+                aduan.RowVersion
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -387,7 +407,8 @@ public sealed class AduanService : IAduanService
                 row.AdaGambar,
                 row.AdaGambar ? $"/api/admin/aduan/{row.IdRujukan}/gambar" : null,
                 row.CreatedAtUtc,
-                row.UpdatedAtUtc));
+                row.UpdatedAtUtc,
+                RowVersionToken.Encode(row.RowVersion)));
     }
 
     public async Task<ServiceResult<AduanImageResult>> OpenGambarForAdminAsync(
@@ -463,6 +484,11 @@ public sealed class AduanService : IAduanService
             return ServiceResult<AdminAduanResponse>.Validation(noteError);
         }
 
+        if (!RowVersionToken.TryDecode(request.RowVersion, out byte[] expectedRowVersion))
+        {
+            return ServiceResult<AdminAduanResponse>.Validation("Format RowVersion tidak sah.");
+        }
+
         string normalizedIdRujukan = idRujukan.Trim().ToUpperInvariant();
         if (string.IsNullOrEmpty(normalizedIdRujukan))
         {
@@ -478,11 +504,26 @@ public sealed class AduanService : IAduanService
             return ServiceResult<AdminAduanResponse>.NotFound("Aduan tidak dijumpai.");
         }
 
+        if (!entity.RowVersion.AsSpan().SequenceEqual(expectedRowVersion))
+        {
+            return ServiceResult<AdminAduanResponse>.Conflict(
+                "Aduan telah diubah oleh permintaan lain. Sila muat semula data dan cuba semula.");
+        }
+
+        _dbContext.Entry(entity).Property(aduan => aduan.RowVersion).OriginalValue = expectedRowVersion;
         entity.Status = newStatus;
         entity.CatatanAdmin = string.IsNullOrEmpty(trimmedNote) ? null : trimmedNote;
         entity.UpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ServiceResult<AdminAduanResponse>.Conflict(
+                "Aduan telah diubah oleh permintaan lain. Sila muat semula data dan cuba semula.");
+        }
 
         _logger.LogInformation(
             "Admin {AdminId} mengemas kini status aduan {IdRujukan} kepada {Status}.",
@@ -504,7 +545,8 @@ public sealed class AduanService : IAduanService
                 adaGambar,
                 adaGambar ? $"/api/admin/aduan/{entity.IdRujukan}/gambar" : null,
                 entity.CreatedAtUtc,
-                entity.UpdatedAtUtc));
+                entity.UpdatedAtUtc,
+                RowVersionToken.Encode(entity.RowVersion)));
     }
 
     private Task<bool> IsAdminActiveAsync(Guid adminId, CancellationToken cancellationToken)
@@ -512,6 +554,13 @@ public sealed class AduanService : IAduanService
         return _dbContext.Admin
             .AsNoTracking()
             .AnyAsync(admin => admin.Id == adminId && admin.IsActive, cancellationToken);
+    }
+
+    private Task<bool> IsPelajarActiveAsync(Guid pelajarId, CancellationToken cancellationToken)
+    {
+        return _dbContext.Pelajar
+            .AsNoTracking()
+            .AnyAsync(pelajar => pelajar.Id == pelajarId && pelajar.IsActive, cancellationToken);
     }
 
     private async Task<AduanImageResult?> OpenImageStreamAsync(

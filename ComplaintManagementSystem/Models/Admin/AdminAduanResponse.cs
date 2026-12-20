@@ -12,5 +12,6 @@ public sealed record AdminAduanResponse(
     bool AdaGambar,
     string? GambarUrl,
     DateTime CreatedAtUtc,
-    DateTime? UpdatedAtUtc);
+    DateTime? UpdatedAtUtc,
+    string RowVersion);
 

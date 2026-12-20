@@ -10,5 +10,9 @@ public sealed class UpdateAduanStatusRequest
 
     [StringLength(1000, ErrorMessage = "Catatan admin tidak boleh melebihi 1000 aksara")]
     public string? CatatanAdmin { get; init; }
+
+    [Required(ErrorMessage = "RowVersion wajib diisi")]
+    [StringLength(32, ErrorMessage = "Format RowVersion tidak sah")]
+    public string? RowVersion { get; init; }
 }
 

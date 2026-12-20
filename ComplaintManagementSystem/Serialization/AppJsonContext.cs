@@ -6,13 +6,11 @@ using ComplaintManagementSystem.Models.Common;
 
 namespace ComplaintManagementSystem.Serialization;
 
+[JsonSerializable(typeof(RegisterRequest))]
 [JsonSerializable(typeof(LoginRequest))]
-[JsonSerializable(typeof(PelajarProfileResponse))]
 [JsonSerializable(typeof(AuthTokenResponse<PelajarProfileResponse>))]
 [JsonSerializable(typeof(AdminLoginRequest))]
-[JsonSerializable(typeof(AdminProfileResponse))]
 [JsonSerializable(typeof(AuthTokenResponse<AdminProfileResponse>))]
-[JsonSerializable(typeof(CreatePelajarRequest))]
 [JsonSerializable(typeof(AdminPelajarResponse))]
 [JsonSerializable(typeof(PagedResponse<AdminPelajarResponse>))]
 [JsonSerializable(typeof(UpdatePelajarStatusRequest))]
@@ -22,4 +20,4 @@ namespace ComplaintManagementSystem.Serialization;
 [JsonSerializable(typeof(DatabaseHealthResponse))]
 [JsonSerializable(typeof(AduanResponse))]
 [JsonSerializable(typeof(PagedResponse<AduanResponse>))]
-internal partial class AppJsonContext : JsonSerializerContext;
+internal sealed partial class AppJsonContext : JsonSerializerContext;

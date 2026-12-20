@@ -10,11 +10,6 @@ public interface IAdminService
         AdminLoginRequest request,
         CancellationToken cancellationToken = default);
 
-    Task<ServiceResult<AdminPelajarResponse>> CreatePelajarAsync(
-        Guid adminId,
-        CreatePelajarRequest request,
-        CancellationToken cancellationToken = default);
-
     Task<ServiceResult<PagedResponse<AdminPelajarResponse>>> GetPelajarListAsync(
         Guid adminId,
         int page,
@@ -24,6 +19,6 @@ public interface IAdminService
     Task<ServiceResult<AdminPelajarResponse>> UpdatePelajarStatusAsync(
         Guid adminId,
         Guid pelajarId,
-        bool isActive,
+        UpdatePelajarStatusRequest request,
         CancellationToken cancellationToken = default);
 }

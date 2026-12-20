@@ -9,6 +9,7 @@ public static class AppPolicies
     public const string RoleAdmin = "Admin";
 
     public const string AuthLoginRateLimit = "auth-login";
+    public const string AuthRegisterRateLimit = "auth-register";
     public const string ApiGeneralRateLimit = "api-general";
 }
 

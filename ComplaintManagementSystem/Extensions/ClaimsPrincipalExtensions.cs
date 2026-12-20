@@ -10,9 +10,4 @@ public static class ClaimsPrincipalExtensions
         string? subjectClaim = user.FindFirstValue(JwtRegisteredClaimNames.Sub);
         return Guid.TryParse(subjectClaim, out userId) && userId != Guid.Empty;
     }
-
-    public static bool TryGetPelajarId(this ClaimsPrincipal user, out Guid pelajarId)
-    {
-        return user.TryGetUserId(out pelajarId);
-    }
 }

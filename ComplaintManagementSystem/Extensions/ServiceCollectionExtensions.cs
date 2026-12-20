@@ -125,6 +125,17 @@ public static class ServiceCollectionExtensions
                         AutoReplenishment = true
                     }));
 
+            options.AddPolicy(AppPolicies.AuthRegisterRateLimit, httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 5,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    }));
+
             options.AddPolicy(AppPolicies.ApiGeneralRateLimit, httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: GetClientPartitionKey(httpContext),

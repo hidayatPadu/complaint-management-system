@@ -19,12 +19,12 @@ public interface IAduanService
         string? status = null,
         CancellationToken cancellationToken = default);
 
-    Task<AduanResponse?> GetByIdRujukanAsync(
+    Task<ServiceResult<AduanResponse>> GetByIdRujukanAsync(
         Guid pelajarId,
         string idRujukan,
         CancellationToken cancellationToken = default);
 
-    Task<AduanImageResult?> OpenGambarAsync(
+    Task<ServiceResult<AduanImageResult>> OpenGambarAsync(
         Guid pelajarId,
         string idRujukan,
         CancellationToken cancellationToken = default);

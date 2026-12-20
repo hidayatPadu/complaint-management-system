@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace ComplaintManagementSystem.Models.Admin;
+namespace ComplaintManagementSystem.Models.Auth;
 
-public sealed class CreatePelajarRequest
+public sealed class RegisterRequest
 {
     [Required(ErrorMessage = "NoMatrik wajib diisi")]
     [StringLength(32, MinimumLength = 3, ErrorMessage = "NoMatrik mesti antara 3 hingga 32 aksara")]
@@ -20,7 +20,7 @@ public sealed class CreatePelajarRequest
     [Required(ErrorMessage = "Tarikh lahir wajib diisi")]
     public DateOnly? DateOfBirth { get; init; }
 
-    [Required(ErrorMessage = "Kata laluan sementara wajib diisi")]
+    [Required(ErrorMessage = "Kata laluan wajib diisi")]
     [StringLength(128, MinimumLength = 8, ErrorMessage = "Kata laluan mesti antara 8 hingga 128 aksara")]
     public string? Password { get; init; }
 }

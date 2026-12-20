@@ -5,11 +5,11 @@ namespace ComplaintManagementSystem.Interfaces;
 
 public interface IAuthService
 {
-    Task<ServiceResult<AuthTokenResponse<PelajarProfileResponse>>> LoginAsync(
-        LoginRequest request,
+    Task<ServiceResult<AuthTokenResponse<PelajarProfileResponse>>> RegisterAsync(
+        RegisterRequest request,
         CancellationToken cancellationToken = default);
 
-    Task<PelajarProfileResponse?> GetProfileAsync(
-        Guid pelajarId,
+    Task<ServiceResult<AuthTokenResponse<PelajarProfileResponse>>> LoginAsync(
+        LoginRequest request,
         CancellationToken cancellationToken = default);
 }

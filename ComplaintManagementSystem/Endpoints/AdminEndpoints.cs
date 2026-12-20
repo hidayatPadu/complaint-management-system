@@ -27,9 +27,6 @@ public static class AdminEndpoints
             .RequireAuthorization(AppPolicies.AdminSah)
             .RequireRateLimiting(AppPolicies.ApiGeneralRateLimit);
 
-        studentGroup.MapPost("/", CreatePelajarAsync)
-            .WithMetadata(new RequestSizeLimitAttribute(MaxJsonRequestBytes));
-
         studentGroup.MapGet("/", GetPelajarListAsync);
 
         studentGroup.MapPatch("/{id:guid}/status", UpdatePelajarStatusAsync)
@@ -67,42 +64,6 @@ public static class AdminEndpoints
         return TypedResults.Ok(result.Value!);
     }
 
-    private static async Task<Results<Created<AdminPelajarResponse>, ValidationProblem, ProblemHttpResult, UnauthorizedHttpResult>> CreatePelajarAsync(
-        CreatePelajarRequest request,
-        ClaimsPrincipal user,
-        IAdminService adminService,
-        CancellationToken cancellationToken)
-    {
-        if (!user.TryGetUserId(out Guid adminId))
-        {
-            return TypedResults.Unauthorized();
-        }
-
-        ServiceResult<AdminPelajarResponse> result = await adminService.CreatePelajarAsync(
-            adminId,
-            request,
-            cancellationToken);
-
-        if (!result.IsSuccess)
-        {
-            return result.ErrorType switch
-            {
-                ResultErrorType.Unauthorized => TypedResults.Unauthorized(),
-                ResultErrorType.Conflict => TypedResults.Problem(
-                    statusCode: StatusCodes.Status409Conflict,
-                    title: "Konflik data",
-                    detail: result.ErrorMessage),
-                _ => TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["students"] = [result.ErrorMessage!]
-                })
-            };
-        }
-
-        AdminPelajarResponse created = result.Value!;
-        return TypedResults.Created($"/api/admin/students/{created.Id}", created);
-    }
-
     private static async Task<Results<Ok<PagedResponse<AdminPelajarResponse>>, UnauthorizedHttpResult>> GetPelajarListAsync(
         ClaimsPrincipal user,
         IAdminService adminService,
@@ -123,7 +84,7 @@ public static class AdminEndpoints
             : TypedResults.Unauthorized();
     }
 
-    private static async Task<Results<Ok<AdminPelajarResponse>, NotFound, UnauthorizedHttpResult>> UpdatePelajarStatusAsync(
+    private static async Task<Results<Ok<AdminPelajarResponse>, ValidationProblem, NotFound, ProblemHttpResult, UnauthorizedHttpResult>> UpdatePelajarStatusAsync(
         Guid id,
         UpdatePelajarStatusRequest request,
         ClaimsPrincipal user,
@@ -138,7 +99,7 @@ public static class AdminEndpoints
         ServiceResult<AdminPelajarResponse> result = await adminService.UpdatePelajarStatusAsync(
             adminId,
             id,
-            request.IsActive!.Value,
+            request,
             cancellationToken);
 
         if (result.IsSuccess)
@@ -146,9 +107,19 @@ public static class AdminEndpoints
             return TypedResults.Ok(result.Value!);
         }
 
-        return result.ErrorType == ResultErrorType.Unauthorized
-            ? TypedResults.Unauthorized()
-            : TypedResults.NotFound();
+        return result.ErrorType switch
+        {
+            ResultErrorType.Unauthorized => TypedResults.Unauthorized(),
+            ResultErrorType.Conflict => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Konflik data",
+                detail: result.ErrorMessage),
+            ResultErrorType.Validation => TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["rowVersion"] = [result.ErrorMessage!]
+            }),
+            _ => TypedResults.NotFound()
+        };
     }
 
     private static async Task<Results<Ok<PagedResponse<AdminAduanResponse>>, ValidationProblem, UnauthorizedHttpResult>> GetAllAduanAsync(
@@ -233,7 +204,7 @@ public static class AdminEndpoints
         return TypedResults.File(image.Content, contentType: image.ContentType);
     }
 
-    private static async Task<Results<Ok<AdminAduanResponse>, ValidationProblem, NotFound, UnauthorizedHttpResult>> UpdateAduanStatusAsync(
+    private static async Task<Results<Ok<AdminAduanResponse>, ValidationProblem, NotFound, ProblemHttpResult, UnauthorizedHttpResult>> UpdateAduanStatusAsync(
         string idRujukan,
         UpdateAduanStatusRequest request,
         ClaimsPrincipal user,
@@ -257,6 +228,10 @@ public static class AdminEndpoints
         {
             ResultErrorType.Unauthorized => TypedResults.Unauthorized(),
             ResultErrorType.NotFound => TypedResults.NotFound(),
+            ResultErrorType.Conflict => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Konflik data",
+                detail: result.ErrorMessage),
             _ => TypedResults.ValidationProblem(new Dictionary<string, string[]>
             {
                 ["aduan"] = [result.ErrorMessage!]

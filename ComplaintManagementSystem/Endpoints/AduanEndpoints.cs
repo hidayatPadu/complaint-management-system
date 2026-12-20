@@ -37,7 +37,7 @@ public static class AduanEndpoints
         IAduanService aduanService,
         CancellationToken cancellationToken)
     {
-        if (!user.TryGetPelajarId(out Guid pelajarId))
+        if (!user.TryGetUserId(out Guid pelajarId))
         {
             return TypedResults.Unauthorized();
         }
@@ -55,10 +55,12 @@ public static class AduanEndpoints
 
         if (!result.IsSuccess)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["aduan"] = [result.ErrorMessage!]
-            });
+            return result.ErrorType == ResultErrorType.Unauthorized
+                ? TypedResults.Unauthorized()
+                : TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["aduan"] = [result.ErrorMessage!]
+                });
         }
 
         AduanResponse created = result.Value!;
@@ -73,7 +75,7 @@ public static class AduanEndpoints
         string? status = null,
         CancellationToken cancellationToken = default)
     {
-        if (!user.TryGetPelajarId(out Guid pelajarId))
+        if (!user.TryGetUserId(out Guid pelajarId))
         {
             return TypedResults.Unauthorized();
         }
@@ -87,10 +89,12 @@ public static class AduanEndpoints
 
         if (!result.IsSuccess)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["status"] = [result.ErrorMessage!]
-            });
+            return result.ErrorType == ResultErrorType.Unauthorized
+                ? TypedResults.Unauthorized()
+                : TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["status"] = [result.ErrorMessage!]
+                });
         }
 
         return TypedResults.Ok(result.Value!);
@@ -102,18 +106,23 @@ public static class AduanEndpoints
         IAduanService aduanService,
         CancellationToken cancellationToken)
     {
-        if (!user.TryGetPelajarId(out Guid pelajarId))
+        if (!user.TryGetUserId(out Guid pelajarId))
         {
             return TypedResults.Unauthorized();
         }
 
-        AduanResponse? aduan = await aduanService.GetByIdRujukanAsync(
+        ServiceResult<AduanResponse> result = await aduanService.GetByIdRujukanAsync(
             pelajarId,
             idRujukan,
             cancellationToken);
 
-        return aduan is not null
-            ? TypedResults.Ok(aduan)
+        if (result.IsSuccess)
+        {
+            return TypedResults.Ok(result.Value!);
+        }
+
+        return result.ErrorType == ResultErrorType.Unauthorized
+            ? TypedResults.Unauthorized()
             : TypedResults.NotFound();
     }
 
@@ -124,24 +133,27 @@ public static class AduanEndpoints
         IAduanService aduanService,
         CancellationToken cancellationToken)
     {
-        if (!user.TryGetPelajarId(out Guid pelajarId))
+        if (!user.TryGetUserId(out Guid pelajarId))
         {
             return TypedResults.Unauthorized();
         }
 
-        AduanImageResult? image = await aduanService.OpenGambarAsync(
+        ServiceResult<AduanImageResult> result = await aduanService.OpenGambarAsync(
             pelajarId,
             idRujukan,
             cancellationToken);
 
-        if (image is null)
+        if (!result.IsSuccess)
         {
-            return TypedResults.NotFound();
+            return result.ErrorType == ResultErrorType.Unauthorized
+                ? TypedResults.Unauthorized()
+                : TypedResults.NotFound();
         }
 
         httpContext.Response.Headers.XContentTypeOptions = "nosniff";
         httpContext.Response.Headers.CacheControl = "private, no-store";
 
+        AduanImageResult image = result.Value!;
         return TypedResults.File(image.Content, contentType: image.ContentType);
     }
 }

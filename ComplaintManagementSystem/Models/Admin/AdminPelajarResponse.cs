@@ -8,5 +8,6 @@ public sealed record AdminPelajarResponse(
     DateOnly DateOfBirth,
     bool IsActive,
     DateTime CreatedAtUtc,
-    DateTime? UpdatedAtUtc);
+    DateTime? UpdatedAtUtc,
+    string RowVersion);
 

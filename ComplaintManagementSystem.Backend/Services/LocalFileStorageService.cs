@@ -17,7 +17,7 @@ public sealed class LocalFileStorageService : IFileStorageService, IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<LocalFileStorageService> _logger;
     private readonly string _rootFullPathWithSeparator;
-    private readonly SemaphoreSlim _ioSemaphore;
+    private readonly SemaphoreSlim _writeSemaphore;
     private readonly TimeSpan _acquireTimeout;
 
     public LocalFileStorageService(
@@ -38,7 +38,7 @@ public sealed class LocalFileStorageService : IFileStorageService, IDisposable
             ? rootFullPath
             : rootFullPath + Path.DirectorySeparatorChar;
 
-        _ioSemaphore = new SemaphoreSlim(_options.MaxConcurrentOperations, _options.MaxConcurrentOperations);
+        _writeSemaphore = new SemaphoreSlim(_options.MaxConcurrentOperations, _options.MaxConcurrentOperations);
         _acquireTimeout = TimeSpan.FromMilliseconds(_options.ConcurrencyAcquireTimeoutMs);
     }
 
@@ -82,7 +82,8 @@ public sealed class LocalFileStorageService : IFileStorageService, IDisposable
             return ServiceResult<StoredImage>.Validation("Lokasi simpanan gambar tidak sah.");
         }
 
-        bool acquired = await _ioSemaphore.WaitAsync(_acquireTimeout, cancellationToken);
+        // Hadkan operasi tulis/muat naik sahaja supaya muat turun perlahan tidak menyekat penghantaran aduan baharu.
+        bool acquired = await _writeSemaphore.WaitAsync(_acquireTimeout, cancellationToken);
         if (!acquired)
         {
             return ServiceResult<StoredImage>.ServiceUnavailable(
@@ -151,18 +152,23 @@ public sealed class LocalFileStorageService : IFileStorageService, IDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(copyBuffer);
-
-            if (!writeSucceeded)
+            try
             {
-                TryDeleteFileQuietly(destinationPath);
-            }
+                ArrayPool<byte>.Shared.Return(copyBuffer);
 
-            _ioSemaphore.Release();
+                if (!writeSucceeded)
+                {
+                    TryDeleteFileQuietly(destinationPath);
+                }
+            }
+            finally
+            {
+                _writeSemaphore.Release();
+            }
         }
     }
 
-    public async Task<ServiceResult<Stream>> OpenReadAsync(
+    public Task<ServiceResult<Stream>> OpenReadAsync(
         string storageKey,
         CancellationToken cancellationToken = default)
     {
@@ -170,14 +176,7 @@ public sealed class LocalFileStorageService : IFileStorageService, IDisposable
 
         if (!TryResolveSafePath(storageKey, out string fullPath))
         {
-            return ServiceResult<Stream>.NotFound("Gambar aduan tidak dijumpai.");
-        }
-
-        bool acquired = await _ioSemaphore.WaitAsync(_acquireTimeout, cancellationToken);
-        if (!acquired)
-        {
-            return ServiceResult<Stream>.ServiceUnavailable(
-                "Pelayan sedang sibuk memproses fail gambar. Sila cuba sebentar lagi.");
+            return Task.FromResult(ServiceResult<Stream>.NotFound("Gambar aduan tidak dijumpai."));
         }
 
         try
@@ -190,18 +189,11 @@ public sealed class LocalFileStorageService : IFileStorageService, IDisposable
                 bufferSize: CopyBufferSize,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-            Stream wrappedStream = new SemaphoreReleasingStream(fileStream, _ioSemaphore);
-            return ServiceResult<Stream>.Success(wrappedStream);
+            return Task.FromResult(ServiceResult<Stream>.Success(fileStream));
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
-            _ioSemaphore.Release();
-            return ServiceResult<Stream>.NotFound("Gambar aduan tidak dijumpai.");
-        }
-        catch
-        {
-            _ioSemaphore.Release();
-            throw;
+            return Task.FromResult(ServiceResult<Stream>.NotFound("Gambar aduan tidak dijumpai."));
         }
     }
 
@@ -221,7 +213,7 @@ public sealed class LocalFileStorageService : IFileStorageService, IDisposable
 
     public void Dispose()
     {
-        _ioSemaphore.Dispose();
+        _writeSemaphore.Dispose();
     }
 
     private static string FormatMaxSize(long maxBytes)
@@ -272,94 +264,9 @@ public sealed class LocalFileStorageService : IFileStorageService, IDisposable
                 File.Delete(fullPath);
             }
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.LogWarning(exception, "Gagal memadam fail gambar sementara di {FilePath}.", fullPath);
-        }
-    }
-
-    private sealed class SemaphoreReleasingStream : Stream
-    {
-        private readonly Stream _innerStream;
-        private readonly SemaphoreSlim _semaphore;
-        private int _released;
-
-        public SemaphoreReleasingStream(Stream innerStream, SemaphoreSlim semaphore)
-        {
-            _innerStream = innerStream;
-            _semaphore = semaphore;
-        }
-
-        public override bool CanRead => _innerStream.CanRead;
-        public override bool CanSeek => _innerStream.CanSeek;
-        public override bool CanWrite => _innerStream.CanWrite;
-        public override long Length => _innerStream.Length;
-
-        public override long Position
-        {
-            get => _innerStream.Position;
-            set => _innerStream.Position = value;
-        }
-
-        public override void Flush() => _innerStream.Flush();
-
-        public override Task FlushAsync(CancellationToken cancellationToken) =>
-            _innerStream.FlushAsync(cancellationToken);
-
-        public override int Read(byte[] buffer, int offset, int count) =>
-            _innerStream.Read(buffer, offset, count);
-
-        public override int Read(Span<byte> buffer) => _innerStream.Read(buffer);
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            _innerStream.ReadAsync(buffer, offset, count, cancellationToken);
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            _innerStream.ReadAsync(buffer, cancellationToken);
-
-        public override long Seek(long offset, SeekOrigin origin) => _innerStream.Seek(offset, origin);
-
-        public override void SetLength(long value) => _innerStream.SetLength(value);
-
-        public override void Write(byte[] buffer, int offset, int count) =>
-            _innerStream.Write(buffer, offset, count);
-
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            _innerStream.WriteAsync(buffer, offset, count, cancellationToken);
-
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
-            _innerStream.WriteAsync(buffer, cancellationToken);
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _innerStream.Dispose();
-                ReleaseOnce();
-            }
-
-            base.Dispose(disposing);
-        }
-
-        public override async ValueTask DisposeAsync()
-        {
-            try
-            {
-                await _innerStream.DisposeAsync();
-            }
-            finally
-            {
-                ReleaseOnce();
-                await base.DisposeAsync();
-            }
-        }
-
-        private void ReleaseOnce()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-            {
-                _semaphore.Release();
-            }
         }
     }
 }

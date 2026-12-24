@@ -254,7 +254,9 @@ public sealed class AuthService : IAuthService
             return "Format email tidak sah.";
         }
 
-        if (trimmedNama.Length is < 2 or > 150 || TextSanitizer.HasDisallowedCharacters(trimmedNama))
+        if (trimmedNama.Length is < 2 or > 150 ||
+            TextSanitizer.HasDisallowedCharacters(trimmedNama) ||
+            !TextSanitizer.HasVisibleContent(trimmedNama))
         {
             return "Nama mesti antara 2 hingga 150 aksara tanpa aksara kawalan atau halimunan berbahaya.";
         }

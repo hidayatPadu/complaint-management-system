@@ -924,7 +924,7 @@ public sealed class AduanService : IAduanService
     {
         trimmedValue = value?.Trim() ?? string.Empty;
 
-        if (string.IsNullOrWhiteSpace(trimmedValue))
+        if (trimmedValue.Length == 0)
         {
             return isRequired ? $"{fieldLabel} wajib diisi." : null;
         }
@@ -937,6 +937,12 @@ public sealed class AduanService : IAduanService
         if (TextSanitizer.HasDisallowedCharacters(trimmedValue, allowMultiline: true))
         {
             return $"{fieldLabel} mengandungi aksara kawalan atau halimunan berbahaya yang tidak dibenarkan.";
+        }
+
+        if (!TextSanitizer.HasVisibleContent(trimmedValue))
+        {
+            trimmedValue = string.Empty;
+            return isRequired ? $"{fieldLabel} wajib diisi." : null;
         }
 
         return null;

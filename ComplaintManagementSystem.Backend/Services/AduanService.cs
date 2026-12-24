@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Text;
 using ComplaintManagementSystem.Backend.Data;
 using ComplaintManagementSystem.Backend.Data.Entities;
 using ComplaintManagementSystem.Backend.Data.Queries;
@@ -73,10 +75,13 @@ public sealed class AduanService : IAduanService
 
         if (normalizedIdempotencyKey is not null)
         {
+            string requestFingerprint = ComputeCreateFingerprint(description, gambar);
             return await _idempotencyService.ExecuteAsync(
                 pelajarId,
                 normalizedIdempotencyKey,
-                () => CreateCoreAsync(pelajarId, description, gambar, cancellationToken));
+                requestFingerprint,
+                executionCt => CreateCoreAsync(pelajarId, description, gambar, executionCt),
+                cancellationToken);
         }
 
         return await CreateCoreAsync(pelajarId, description, gambar, cancellationToken);
@@ -200,8 +205,8 @@ public sealed class AduanService : IAduanService
         if (hasCursor)
         {
             query = query.Where(aduan =>
-                aduan.CreatedAtUtc < cursorCreatedAtUtc ||
-                (aduan.CreatedAtUtc == cursorCreatedAtUtc && aduan.Id.CompareTo(cursorId) < 0));
+                aduan.CreatedAtUtc <= cursorCreatedAtUtc &&
+                (aduan.CreatedAtUtc < cursorCreatedAtUtc || aduan.Id.CompareTo(cursorId) < 0));
         }
 
         var rows = await query
@@ -446,8 +451,8 @@ public sealed class AduanService : IAduanService
         if (hasCursor)
         {
             query = query.Where(aduan =>
-                aduan.CreatedAtUtc < cursorCreatedAtUtc ||
-                (aduan.CreatedAtUtc == cursorCreatedAtUtc && aduan.Id.CompareTo(cursorId) < 0));
+                aduan.CreatedAtUtc <= cursorCreatedAtUtc &&
+                (aduan.CreatedAtUtc < cursorCreatedAtUtc || aduan.Id.CompareTo(cursorId) < 0));
         }
 
         var rows = await query
@@ -648,16 +653,16 @@ public sealed class AduanService : IAduanService
                 errorField: "catatanAdmin");
         }
 
+        // Bundarkan kepada milisaat agar sepadan dengan ketepatan SQL Server datetime2(3).
+        DateTime targetUpdatedAtUtc = TruncateToMilliseconds(_timeProvider.GetUtcNow().UtcDateTime);
+        string? targetCatatanAdmin = !string.IsNullOrEmpty(trimmedNote)
+            ? trimmedNote
+            : entity.CatatanAdmin;
+
         _dbContext.Entry(entity).Property(aduan => aduan.RowVersion).OriginalValue = expectedRowVersion;
         entity.Status = newStatus;
-
-        // Kekalkan CatatanAdmin terdahulu sekiranya tiada catatan baharu dihantar.
-        if (!string.IsNullOrEmpty(trimmedNote))
-        {
-            entity.CatatanAdmin = trimmedNote;
-        }
-
-        entity.UpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        entity.CatatanAdmin = targetCatatanAdmin;
+        entity.UpdatedAtUtc = targetUpdatedAtUtc;
         entity.UpdatedByAdminId = adminId;
 
         try
@@ -666,6 +671,27 @@ public sealed class AduanService : IAduanService
         }
         catch (DbUpdateConcurrencyException)
         {
+            // Semak sama ada retry berlaku selepas SQL Server sempat commit kemas kini kita sendiri.
+            AduanPelajar? current = await _dbContext.AduanPelajar
+                .AsNoTracking()
+                .Include(aduan => aduan.Pelajar)
+                .FirstOrDefaultAsync(aduan => aduan.Id == entity.Id, CancellationToken.None);
+
+            if (current is not null &&
+                current.Status == newStatus &&
+                current.UpdatedByAdminId == adminId &&
+                current.UpdatedAtUtc == targetUpdatedAtUtc &&
+                string.Equals(current.CatatanAdmin, targetCatatanAdmin, StringComparison.Ordinal))
+            {
+                _logger.LogInformation(
+                    "Admin {AdminId} mengemas kini status aduan {IdRujukan} kepada {Status} (disahkan selepas retry).",
+                    adminId,
+                    current.IdRujukan,
+                    newStatus);
+
+                return ServiceResult<AdminAduanResponse>.Success(MapToAdminResponse(current));
+            }
+
             return ServiceResult<AdminAduanResponse>.Conflict(
                 "Aduan telah diubah oleh permintaan lain. Sila muat semula data dan cuba semula.");
         }
@@ -676,23 +702,7 @@ public sealed class AduanService : IAduanService
             entity.IdRujukan,
             newStatus);
 
-        bool adaGambar = entity.GambarPath is not null;
-        return ServiceResult<AdminAduanResponse>.Success(
-            new AdminAduanResponse(
-                entity.Id,
-                entity.IdRujukan,
-                entity.PelajarId,
-                entity.Pelajar.NoMatrik,
-                entity.Pelajar.Nama,
-                entity.Description,
-                entity.Status.ToString(),
-                entity.CatatanAdmin,
-                adaGambar,
-                adaGambar ? $"/api/admin/aduan/{entity.IdRujukan}/gambar" : null,
-                entity.CreatedAtUtc,
-                entity.UpdatedAtUtc,
-                RowVersionToken.Encode(entity.RowVersion),
-                entity.UpdatedByAdminId));
+        return ServiceResult<AdminAduanResponse>.Success(MapToAdminResponse(entity));
     }
 
     private async Task<ServiceResult<AduanResponse>> CreateCoreAsync(
@@ -939,6 +949,66 @@ public sealed class AduanService : IAduanService
     {
         string randomPart = RandomNumberGenerator.GetString(ReferenceCodeAlphabet, ReferenceCodeRandomLength);
         return $"ADN-{year}-{randomPart}";
+    }
+
+    private static string ComputeCreateFingerprint(string? description, ImageUploadInput? gambar)
+    {
+        using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        string normalizedDescription = description?.Trim() ?? string.Empty;
+        hasher.AppendData(Encoding.UTF8.GetBytes(normalizedDescription));
+
+        Span<byte> lengthBytes = stackalloc byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(lengthBytes, gambar?.Length ?? -1L);
+        hasher.AppendData(lengthBytes);
+
+        if (gambar is not null && gambar.Content.CanSeek)
+        {
+            long originalPosition = gambar.Content.Position;
+            byte[] sample = new byte[Math.Min(4096, (int)Math.Max(0, gambar.Length))];
+            try
+            {
+                int read = gambar.Content.Read(sample, 0, sample.Length);
+                if (read > 0)
+                {
+                    hasher.AppendData(sample.AsSpan(0, read));
+                }
+            }
+            finally
+            {
+                gambar.Content.Position = originalPosition;
+            }
+        }
+
+        return Convert.ToHexString(hasher.GetHashAndReset());
+    }
+
+    private static DateTime TruncateToMilliseconds(DateTime utcDateTime)
+    {
+        long ticks = utcDateTime.Ticks - (utcDateTime.Ticks % TimeSpan.TicksPerMillisecond);
+        return new DateTime(ticks, DateTimeKind.Utc);
+    }
+
+    private static AdminAduanResponse MapToAdminResponse(AduanPelajar entity)
+    {
+        bool adaGambar = entity.GambarPath is not null;
+        string? gambarUrl = adaGambar ? $"/api/admin/aduan/{entity.IdRujukan}/gambar" : null;
+
+        return new AdminAduanResponse(
+            entity.Id,
+            entity.IdRujukan,
+            entity.PelajarId,
+            entity.Pelajar.NoMatrik,
+            entity.Pelajar.Nama,
+            entity.Description,
+            entity.Status.ToString(),
+            entity.CatatanAdmin,
+            adaGambar,
+            gambarUrl,
+            entity.CreatedAtUtc,
+            entity.UpdatedAtUtc,
+            RowVersionToken.Encode(entity.RowVersion),
+            entity.UpdatedByAdminId);
     }
 
     private static AduanResponse MapToStudentResponse(AduanPelajar entity)

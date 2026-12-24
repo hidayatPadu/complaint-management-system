@@ -9,7 +9,8 @@ public interface IIdempotencyService
     Task<ServiceResult<T>> ExecuteAsync<T>(
         Guid ownerId,
         string idempotencyKey,
-        Func<Task<ServiceResult<T>>> operation)
+        string requestFingerprint,
+        Func<CancellationToken, Task<ServiceResult<T>>> operation,
+        CancellationToken cancellationToken = default)
         where T : class;
 }
-

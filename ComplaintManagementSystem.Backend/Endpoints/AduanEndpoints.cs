@@ -36,7 +36,7 @@ public static class AduanEndpoints
         group.MapGet("/{idRujukan}/gambar", GetAduanGambarAsync);
     }
 
-    private static async Task<Results<Created<AduanResponse>, ValidationProblem, UnauthorizedHttpResult, StatusCodeHttpResult>> CreateAduanAsync(
+    private static async Task<Results<Created<AduanResponse>, ValidationProblem, UnauthorizedHttpResult, ProblemHttpResult, StatusCodeHttpResult>> CreateAduanAsync(
         [FromForm] string? description,
         IFormFile? gambar,
         ClaimsPrincipal user,
@@ -72,6 +72,14 @@ public static class AduanEndpoints
             if (result.ErrorType == ResultErrorType.Unauthorized)
             {
                 return TypedResults.Unauthorized();
+            }
+
+            if (result.ErrorType == ResultErrorType.Conflict)
+            {
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Konflik idempotency",
+                    detail: result.ErrorMessage);
             }
 
             if (result.ErrorType == ResultErrorType.ServiceUnavailable)

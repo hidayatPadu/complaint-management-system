@@ -202,8 +202,8 @@ public sealed class AdminService : IAdminService
         if (hasCursor)
         {
             query = query.Where(p =>
-                p.CreatedAtUtc < cursorCreatedAtUtc ||
-                (p.CreatedAtUtc == cursorCreatedAtUtc && p.Id.CompareTo(cursorId) < 0));
+                p.CreatedAtUtc <= cursorCreatedAtUtc &&
+                (p.CreatedAtUtc < cursorCreatedAtUtc || p.Id.CompareTo(cursorId) < 0));
         }
 
         var rows = await query
@@ -287,6 +287,7 @@ public sealed class AdminService : IAdminService
 
         if (!pelajar.RowVersion.AsSpan().SequenceEqual(expectedRowVersion))
         {
+            _accountStatusCache.InvalidatePelajar(pelajar.Id);
             return ServiceResult<AdminPelajarResponse>.Conflict(
                 "Rekod pelajar telah diubah oleh permintaan lain. Sila muat semula data dan cuba semula.");
         }
@@ -299,9 +300,12 @@ public sealed class AdminService : IAdminService
             return ServiceResult<AdminPelajarResponse>.Success(MapToResponse(pelajar));
         }
 
+        // Bundarkan kepada milisaat agar sepadan dengan ketepatan SQL Server datetime2(3).
+        DateTime targetUpdatedAtUtc = TruncateToMilliseconds(_timeProvider.GetUtcNow().UtcDateTime);
+
         _dbContext.Entry(pelajar).Property(p => p.RowVersion).OriginalValue = expectedRowVersion;
         pelajar.IsActive = isActive;
-        pelajar.UpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        pelajar.UpdatedAtUtc = targetUpdatedAtUtc;
 
         try
         {
@@ -309,6 +313,27 @@ public sealed class AdminService : IAdminService
         }
         catch (DbUpdateConcurrencyException)
         {
+            // Batalkan cache secara defensif pada sebarang konflik supaya status basi tidak kekal selama 20 saat.
+            _accountStatusCache.InvalidatePelajar(pelajar.Id);
+
+            // Semak sama ada retry berlaku selepas SQL Server sempat commit mutasi kita sendiri.
+            Pelajar? current = await _dbContext.Pelajar
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == pelajar.Id, CancellationToken.None);
+
+            if (current is not null &&
+                current.IsActive == isActive &&
+                current.UpdatedAtUtc == targetUpdatedAtUtc)
+            {
+                _logger.LogInformation(
+                    "Admin {AdminId} mengemas kini status IsActive={IsActive} bagi pelajar {PelajarId} (disahkan selepas retry).",
+                    adminId,
+                    isActive,
+                    current.Id);
+
+                return ServiceResult<AdminPelajarResponse>.Success(MapToResponse(current));
+            }
+
             return ServiceResult<AdminPelajarResponse>.Conflict(
                 "Rekod pelajar telah diubah oleh permintaan lain. Sila muat semula data dan cuba semula.");
         }
@@ -323,6 +348,12 @@ public sealed class AdminService : IAdminService
             pelajar.Id);
 
         return ServiceResult<AdminPelajarResponse>.Success(MapToResponse(pelajar));
+    }
+
+    private static DateTime TruncateToMilliseconds(DateTime utcDateTime)
+    {
+        long ticks = utcDateTime.Ticks - (utcDateTime.Ticks % TimeSpan.TicksPerMillisecond);
+        return new DateTime(ticks, DateTimeKind.Utc);
     }
 
     private static AdminPelajarResponse MapToResponse(Pelajar pelajar)

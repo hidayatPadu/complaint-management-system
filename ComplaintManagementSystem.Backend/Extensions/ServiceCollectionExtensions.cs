@@ -246,12 +246,6 @@ public static class ServiceCollectionExtensions
                     }));
         });
 
-        // Cache dalam memori dengan SizeLimit bagi menghalang kebocoran/penyalahgunaan RAM.
-        services.AddMemoryCache(options =>
-        {
-            options.SizeLimit = 50_000;
-        });
-
         // Built-in Minimal API validation (.NET 10/11) + servis aplikasi
         services.AddValidation();
         services.AddSingleton(TimeProvider.System);
@@ -273,6 +267,11 @@ public static class ServiceCollectionExtensions
         CancellationToken cancellationToken)
     {
         HttpResponse response = context.HttpContext.Response;
+        if (response.HasStarted || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
         response.StatusCode = StatusCodes.Status429TooManyRequests;
 
         int retryAfterSeconds = 60;
@@ -290,11 +289,19 @@ public static class ServiceCollectionExtensions
             RetryAfterSeconds: retryAfterSeconds);
 
         response.ContentType = "application/json; charset=utf-8";
-        await JsonSerializer.SerializeAsync(
-            response.Body,
-            payload,
-            AppJsonContext.Default.RateLimitErrorResponse,
-            cancellationToken);
+
+        try
+        {
+            await JsonSerializer.SerializeAsync(
+                response.Body,
+                payload,
+                AppJsonContext.Default.RateLimitErrorResponse,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Klien memutuskan sambungan sebelum badan respons 429 selesai dihantar.
+        }
     }
 
     private static string GetClientPartitionKey(HttpContext httpContext)

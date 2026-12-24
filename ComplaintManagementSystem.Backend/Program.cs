@@ -41,9 +41,9 @@ if (!app.Environment.IsDevelopment())
 app.Use(static (context, next) =>
 {
     PathString path = context.Request.Path;
-    if (path.Equals("/api/student/login", StringComparison.OrdinalIgnoreCase) ||
-        path.Equals("/api/student/register", StringComparison.OrdinalIgnoreCase) ||
-        path.Equals("/api/admin/login", StringComparison.OrdinalIgnoreCase))
+    if (path.StartsWithSegments("/api/student/login", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/api/student/register", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/api/admin/login", StringComparison.OrdinalIgnoreCase))
     {
         context.Request.Headers.Remove("Accept-Encoding");
     }

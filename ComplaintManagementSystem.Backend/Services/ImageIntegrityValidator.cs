@@ -6,20 +6,18 @@ namespace ComplaintManagementSystem.Backend.Services;
 internal static class ImageIntegrityValidator
 {
     private const int MaxDimension = 16_384;
-    private const int MinPngLength = 8 + 25 + 12; // Signature + IHDR chunk + IEND chunk
+    private const int MinPngLength = 8 + 25 + 12 + 12; // Signature + IHDR + minimal IDAT + IEND
     private const int MinJpegLength = 12;
-    private const int MinWebpLength = 20;
+    private const int MinWebpLength = 25;
     private const int JpegTailScanBytes = 4096;
     private const int AsyncBufferSize = 4096;
+    private const uint MaxPngChunkLength = 0x7FFF_FFFFu;
 
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
     private static readonly byte[] PngIhdrType = "IHDR"u8.ToArray();
-    private static readonly byte[] PngIendChunk =
-    [
-        0x00, 0x00, 0x00, 0x00,
-        0x49, 0x45, 0x4E, 0x44,
-        0xAE, 0x42, 0x60, 0x82
-    ];
+    private static readonly byte[] PngIdatType = "IDAT"u8.ToArray();
+    private static readonly byte[] PngIendType = "IEND"u8.ToArray();
+    private static readonly byte[] PngIendCrc = [0xAE, 0x42, 0x60, 0x82];
     private static readonly byte[] RiffSignature = "RIFF"u8.ToArray();
     private static readonly byte[] WebpSignature = "WEBP"u8.ToArray();
     private static readonly byte[] Vp8Chunk = "VP8 "u8.ToArray();
@@ -90,49 +88,125 @@ internal static class ImageIntegrityValidator
 
     private static async Task<bool> ValidatePngAsync(FileStream stream, CancellationToken cancellationToken)
     {
-        if (stream.Length < MinPngLength)
+        long fileLength = stream.Length;
+        if (fileLength < MinPngLength)
         {
             return false;
         }
 
-        byte[] header = new byte[33];
-        int headerRead = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, cancellationToken);
-        if (headerRead < header.Length)
+        byte[] signature = new byte[8];
+        byte[] chunkHeader = new byte[8];
+        byte[] ihdrData = new byte[13];
+        byte[] crcBuffer = new byte[4];
+
+        using AsyncBufferedReader reader = new(stream);
+
+        if (!await reader.ReadExactAsync(signature, cancellationToken) ||
+            !signature.AsSpan().SequenceEqual(PngSignature))
         {
             return false;
         }
 
-        ReadOnlySpan<byte> span = header;
-        if (!span[..8].SequenceEqual(PngSignature))
+        // Chunk pertama wajib IHDR sepanjang 13 bait bersama CRC 4 bait.
+        if (!await reader.ReadExactAsync(chunkHeader, cancellationToken))
         {
             return false;
         }
 
-        uint ihdrLength = BinaryPrimitives.ReadUInt32BigEndian(span.Slice(8, 4));
-        if (ihdrLength != 13 || !span.Slice(12, 4).SequenceEqual(PngIhdrType))
+        uint ihdrLength = BinaryPrimitives.ReadUInt32BigEndian(chunkHeader.AsSpan(0, 4));
+        if (ihdrLength != 13 || !chunkHeader.AsSpan(4, 4).SequenceEqual(PngIhdrType))
         {
             return false;
         }
 
-        uint width = BinaryPrimitives.ReadUInt32BigEndian(span.Slice(16, 4));
-        uint height = BinaryPrimitives.ReadUInt32BigEndian(span.Slice(20, 4));
-        byte bitDepth = span[24];
-        byte colorType = span[25];
-
-        if (width is 0 or > MaxDimension || height is 0 or > MaxDimension)
+        if (!await reader.ReadExactAsync(ihdrData, cancellationToken))
         {
             return false;
         }
 
-        if (bitDepth is not (1 or 2 or 4 or 8 or 16) || colorType is not (0 or 2 or 3 or 4 or 6))
+        uint width = BinaryPrimitives.ReadUInt32BigEndian(ihdrData.AsSpan(0, 4));
+        uint height = BinaryPrimitives.ReadUInt32BigEndian(ihdrData.AsSpan(4, 4));
+        byte bitDepth = ihdrData[8];
+        byte colorType = ihdrData[9];
+        byte compression = ihdrData[10];
+        byte filter = ihdrData[11];
+        byte interlace = ihdrData[12];
+
+        if (width is 0 or > MaxDimension ||
+            height is 0 or > MaxDimension ||
+            bitDepth is not (1 or 2 or 4 or 8 or 16) ||
+            colorType is not (0 or 2 or 3 or 4 or 6) ||
+            compression != 0 ||
+            filter != 0 ||
+            interlace is not (0 or 1))
         {
             return false;
         }
 
-        stream.Seek(-PngIendChunk.Length, SeekOrigin.End);
-        byte[] trailer = new byte[PngIendChunk.Length];
-        int trailerRead = await stream.ReadAtLeastAsync(trailer, trailer.Length, throwOnEndOfStream: false, cancellationToken);
-        return trailerRead == trailer.Length && trailer.AsSpan().SequenceEqual(PngIendChunk);
+        if (!await reader.SkipAsync(4, cancellationToken))
+        {
+            return false;
+        }
+
+        bool hasNonEmptyIdat = false;
+        while (reader.Position < fileLength)
+        {
+            if (!await reader.ReadExactAsync(chunkHeader, cancellationToken))
+            {
+                return false;
+            }
+
+            uint chunkLength = BinaryPrimitives.ReadUInt32BigEndian(chunkHeader.AsSpan(0, 4));
+            if (chunkLength > MaxPngChunkLength)
+            {
+                return false;
+            }
+
+            long remainingBytes = fileLength - reader.Position;
+            if ((long)chunkLength + 4 > remainingBytes)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<byte> chunkType = chunkHeader.AsSpan(4, 4);
+            if (chunkType.SequenceEqual(PngIdatType))
+            {
+                if (chunkLength > 0)
+                {
+                    hasNonEmptyIdat = true;
+                }
+
+                if (!await reader.SkipAsync((long)chunkLength + 4, cancellationToken))
+                {
+                    return false;
+                }
+            }
+            else if (chunkType.SequenceEqual(PngIendType))
+            {
+                if (chunkLength != 0)
+                {
+                    return false;
+                }
+
+                if (!await reader.ReadExactAsync(crcBuffer, cancellationToken))
+                {
+                    return false;
+                }
+
+                bool validCrc = crcBuffer.AsSpan().SequenceEqual(PngIendCrc);
+                bool endsCleanly = reader.Position == fileLength;
+                return hasNonEmptyIdat && validCrc && endsCleanly;
+            }
+            else
+            {
+                if (!await reader.SkipAsync((long)chunkLength + 4, cancellationToken))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static async Task<bool> ValidateJpegAsync(FileStream stream, CancellationToken cancellationToken)
@@ -144,7 +218,7 @@ internal static class ImageIntegrityValidator
         }
 
         bool hasValidSof = false;
-        long sosOffset = -1;
+        long sosDataStart = -1;
         byte[] twoByteBuffer = new byte[2];
         byte[] sofHeaderBuffer = new byte[5];
 
@@ -186,15 +260,22 @@ internal static class ImageIntegrityValidator
                     return false;
                 }
 
-                // SOS dicapai: pastikan SOF sah sudah dijumpai terlebih dahulu.
+                // SOS dicapai: pastikan SOF sah sudah dijumpai dan panjang header SOS >= 8 (Ls = 6 + 2*Ns).
                 if (markerCode == 0xDA)
                 {
-                    if (!hasValidSof)
+                    if (!hasValidSof || !await reader.ReadExactAsync(twoByteBuffer, cancellationToken))
                     {
                         return false;
                     }
 
-                    sosOffset = reader.Position;
+                    int sosLength = BinaryPrimitives.ReadUInt16BigEndian(twoByteBuffer);
+                    long candidateDataStart = reader.Position + (sosLength - 2);
+                    if (sosLength < 8 || candidateDataStart > fileLength - 2)
+                    {
+                        return false;
+                    }
+
+                    sosDataStart = candidateDataStart;
                     break;
                 }
 
@@ -258,13 +339,13 @@ internal static class ImageIntegrityValidator
             }
         }
 
-        if (!hasValidSof || sosOffset < 0 || sosOffset >= fileLength - 1)
+        if (!hasValidSof || sosDataStart < 0 || sosDataStart >= fileLength - 1)
         {
             return false;
         }
 
         // Semak penanda EOI (FF D9) di penghujung fail dengan toleransi padding 0x00 (biasa pada kamera telefon).
-        long tailLength = Math.Min(fileLength - sosOffset, JpegTailScanBytes);
+        long tailLength = Math.Min(fileLength - sosDataStart, JpegTailScanBytes);
         stream.Seek(fileLength - tailLength, SeekOrigin.Begin);
 
         byte[] tailBuffer = ArrayPool<byte>.Shared.Rent((int)tailLength);
@@ -295,37 +376,94 @@ internal static class ImageIntegrityValidator
 
     private static async Task<bool> ValidateWebpAsync(FileStream stream, CancellationToken cancellationToken)
     {
-        if (stream.Length < MinWebpLength)
+        long fileLength = stream.Length;
+        if (fileLength < MinWebpLength)
         {
             return false;
         }
 
-        byte[] header = new byte[20];
+        byte[] header = new byte[30];
         int read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, cancellationToken);
-        if (read < header.Length)
+        if (read < MinWebpLength)
         {
             return false;
         }
 
-        ReadOnlySpan<byte> span = header;
+        ReadOnlySpan<byte> span = header.AsSpan(0, read);
         if (!span[..4].SequenceEqual(RiffSignature) || !span.Slice(8, 4).SequenceEqual(WebpSignature))
         {
             return false;
         }
 
         uint declaredRiffSize = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(4, 4));
-        if (declaredRiffSize < 12 || (long)declaredRiffSize + 8 > stream.Length)
+        long riffEnd = (long)declaredRiffSize + 8;
+        if (declaredRiffSize < 12 || riffEnd > fileLength || fileLength - riffEnd > 1)
         {
             return false;
         }
 
         ReadOnlySpan<byte> subChunkType = span.Slice(12, 4);
-        bool validSubChunk = subChunkType.SequenceEqual(Vp8Chunk) ||
-                             subChunkType.SequenceEqual(Vp8lChunk) ||
-                             subChunkType.SequenceEqual(Vp8xChunk);
-
         uint subChunkSize = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(16, 4));
-        return validSubChunk && subChunkSize > 0 && (long)subChunkSize + 20 <= stream.Length;
+        if (subChunkSize == 0 || (long)subChunkSize + 20 > fileLength)
+        {
+            return false;
+        }
+
+        if (subChunkType.SequenceEqual(Vp8Chunk))
+        {
+            // Lossy VP8 bitstream header (sekurang-kurangnya 10 bait): keyframe bit = 0, start code 9D 01 2A.
+            if (subChunkSize < 10 || read < 30)
+            {
+                return false;
+            }
+
+            bool isKeyFrame = (span[20] & 0x01) == 0;
+            bool validStartCode = span[23] == 0x9D && span[24] == 0x01 && span[25] == 0x2A;
+            if (!isKeyFrame || !validStartCode)
+            {
+                return false;
+            }
+
+            int width = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(26, 2)) & 0x3FFF;
+            int height = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(28, 2)) & 0x3FFF;
+            return width is > 0 and <= MaxDimension && height is > 0 and <= MaxDimension;
+        }
+
+        if (subChunkType.SequenceEqual(Vp8lChunk))
+        {
+            // Lossless VP8L bitstream header (sekurang-kurangnya 5 bait): signature 0x2F, version 0.
+            if (subChunkSize < 5 || read < 25 || span[20] != 0x2F)
+            {
+                return false;
+            }
+
+            uint bits = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(21, 4));
+            uint version = (bits >> 29) & 0x07u;
+            int width = (int)(bits & 0x3FFFu) + 1;
+            int height = (int)((bits >> 14) & 0x3FFFu) + 1;
+            return version == 0 && width is > 0 and <= MaxDimension && height is > 0 and <= MaxDimension;
+        }
+
+        if (subChunkType.SequenceEqual(Vp8xChunk))
+        {
+            // Extended VP8X header: tepat 10 bait, bit reserved = 0, wajib diikuti data tambahan.
+            if (subChunkSize != 10 || read < 30 || fileLength <= 30)
+            {
+                return false;
+            }
+
+            bool reservedZero = (span[20] & 0xC1) == 0 && span[21] == 0 && span[22] == 0 && span[23] == 0;
+            if (!reservedZero)
+            {
+                return false;
+            }
+
+            int width = (span[24] | (span[25] << 8) | (span[26] << 16)) + 1;
+            int height = (span[27] | (span[28] << 8) | (span[29] << 16)) + 1;
+            return width is > 0 and <= MaxDimension && height is > 0 and <= MaxDimension;
+        }
+
+        return false;
     }
 
     private sealed class AsyncBufferedReader : IDisposable

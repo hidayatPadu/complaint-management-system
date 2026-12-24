@@ -1,8 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using System.Net;
 
 namespace ComplaintManagementSystem.Backend.Configuration;
 
-public sealed class ReverseProxyOptions
+public sealed class ReverseProxyOptions : IValidatableObject
 {
     public const string SectionName = "ReverseProxy";
 
@@ -15,5 +16,34 @@ public sealed class ReverseProxyOptions
     public string[] KnownProxies { get; init; } = [];
 
     public string[] KnownNetworks { get; init; } = [];
-}
 
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Enabled && KnownProxies.Length == 0 && KnownNetworks.Length == 0)
+        {
+            yield return new ValidationResult(
+                "ReverseProxy:KnownProxies atau ReverseProxy:KnownNetworks wajib diisi apabila ReverseProxy:Enabled = true.",
+                [nameof(KnownProxies), nameof(KnownNetworks)]);
+        }
+
+        foreach (string proxyIp in KnownProxies)
+        {
+            if (!IPAddress.TryParse(proxyIp, out _))
+            {
+                yield return new ValidationResult(
+                    $"ReverseProxy:KnownProxies mengandungi alamat IP tidak sah: '{proxyIp}'.",
+                    [nameof(KnownProxies)]);
+            }
+        }
+
+        foreach (string networkCidr in KnownNetworks)
+        {
+            if (!System.Net.IPNetwork.TryParse(networkCidr, out _))
+            {
+                yield return new ValidationResult(
+                    $"ReverseProxy:KnownNetworks mengandungi CIDR tidak sah: '{networkCidr}'.",
+                    [nameof(KnownNetworks)]);
+            }
+        }
+    }
+}

@@ -5,15 +5,17 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace ComplaintManagementSystem.Backend.Services;
 
-public sealed class MemoryAccountStatusCache : IAccountStatusCache
+public sealed class MemoryAccountStatusCache : IAccountStatusCache, IDisposable
 {
+    private const long MaxCacheEntries = 20_000;
     private static readonly TimeSpan ActiveStatusTtl = TimeSpan.FromSeconds(20);
-    private readonly IMemoryCache _memoryCache;
 
-    public MemoryAccountStatusCache(IMemoryCache memoryCache)
+    // Cache berasingan dengan SizeLimit tersendiri supaya tidak menjejaskan IMemoryCache global
+    // dan tidak disingkirkan oleh lonjakan kekunci Idempotency-Key.
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions
     {
-        _memoryCache = memoryCache;
-    }
+        SizeLimit = MaxCacheEntries
+    });
 
     public async Task<bool> IsPelajarActiveAsync(
         AppDbContext dbContext,
@@ -21,7 +23,7 @@ public sealed class MemoryAccountStatusCache : IAccountStatusCache
         CancellationToken cancellationToken = default)
     {
         string cacheKey = BuildStudentKey(pelajarId);
-        if (_memoryCache.TryGetValue(cacheKey, out bool cachedIsActive))
+        if (_cache.TryGetValue(cacheKey, out bool cachedIsActive))
         {
             return cachedIsActive;
         }
@@ -37,7 +39,7 @@ public sealed class MemoryAccountStatusCache : IAccountStatusCache
         CancellationToken cancellationToken = default)
     {
         string cacheKey = BuildAdminKey(adminId);
-        if (_memoryCache.TryGetValue(cacheKey, out bool cachedIsActive))
+        if (_cache.TryGetValue(cacheKey, out bool cachedIsActive))
         {
             return cachedIsActive;
         }
@@ -49,12 +51,17 @@ public sealed class MemoryAccountStatusCache : IAccountStatusCache
 
     public void InvalidatePelajar(Guid pelajarId)
     {
-        _memoryCache.Remove(BuildStudentKey(pelajarId));
+        _cache.Remove(BuildStudentKey(pelajarId));
     }
 
     public void InvalidateAdmin(Guid adminId)
     {
-        _memoryCache.Remove(BuildAdminKey(adminId));
+        _cache.Remove(BuildAdminKey(adminId));
+    }
+
+    public void Dispose()
+    {
+        _cache.Dispose();
     }
 
     private void SetEntry(string cacheKey, bool isActive)
@@ -65,7 +72,7 @@ public sealed class MemoryAccountStatusCache : IAccountStatusCache
             Size = 1
         };
 
-        _memoryCache.Set(cacheKey, isActive, entryOptions);
+        _cache.Set(cacheKey, isActive, entryOptions);
     }
 
     private static string BuildStudentKey(Guid pelajarId)
@@ -78,4 +85,3 @@ public sealed class MemoryAccountStatusCache : IAccountStatusCache
         return $"admin:active:{adminId:N}";
     }
 }
-

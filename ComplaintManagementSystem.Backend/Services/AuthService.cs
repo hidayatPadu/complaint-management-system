@@ -51,7 +51,7 @@ public sealed class AuthService : IAuthService
         CancellationToken cancellationToken = default)
     {
         DateTimeOffset nowOffsetUtc = _timeProvider.GetUtcNow();
-        DateTime nowUtc = nowOffsetUtc.UtcDateTime;
+        DateTime nowUtc = TruncateToMilliseconds(nowOffsetUtc.UtcDateTime);
         DateOnly todayLocal = DateOnly.FromDateTime(
             TimeZoneInfo.ConvertTime(nowOffsetUtc, InstitutionTimeZone).DateTime);
 
@@ -198,7 +198,7 @@ public sealed class AuthService : IAuthService
         if (verificationResult == PasswordVerificationResult.SuccessRehashNeeded)
         {
             string upgradedHash = _passwordHasher.HashPassword(pelajar, password);
-            DateTime nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+            DateTime nowUtc = TruncateToMilliseconds(_timeProvider.GetUtcNow().UtcDateTime);
 
             await _dbContext.Pelajar
                 .Where(p => p.Id == pelajar.Id)
@@ -353,6 +353,12 @@ public sealed class AuthService : IAuthService
         }
 
         return hasUpper && hasLower && hasDigit && hasSymbol;
+    }
+
+    private static DateTime TruncateToMilliseconds(DateTime utcDateTime)
+    {
+        long ticks = utcDateTime.Ticks - (utcDateTime.Ticks % TimeSpan.TicksPerMillisecond);
+        return new DateTime(ticks, DateTimeKind.Utc);
     }
 
     private static TimeZoneInfo ResolveMalaysiaTimeZone()

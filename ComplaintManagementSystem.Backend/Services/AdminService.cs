@@ -81,7 +81,7 @@ public sealed class AdminService : IAdminService
         if (verificationResult == PasswordVerificationResult.SuccessRehashNeeded)
         {
             string upgradedHash = _adminPasswordHasher.HashPassword(admin, password);
-            DateTime nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+            DateTime nowUtc = TruncateToMilliseconds(_timeProvider.GetUtcNow().UtcDateTime);
 
             await _dbContext.Admin
                 .Where(a => a.Id == admin.Id)

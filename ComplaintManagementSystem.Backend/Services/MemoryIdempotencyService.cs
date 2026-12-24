@@ -5,22 +5,24 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace ComplaintManagementSystem.Backend.Services;
 
-public sealed class MemoryIdempotencyService : IIdempotencyService
+public sealed class MemoryIdempotencyService : IIdempotencyService, IDisposable
 {
     private const int MaxKeyLength = 128;
+    private const long MaxCacheEntries = 30_000;
     private const string FingerprintMismatchMessage =
         "Idempotency-Key ini sudah digunakan untuk permintaan dengan kandungan berbeza.";
 
     private static readonly TimeSpan ResultTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(30);
 
-    private readonly IMemoryCache _memoryCache;
-    private readonly ConcurrentDictionary<string, object> _inFlightOperations = new(StringComparer.Ordinal);
-
-    public MemoryIdempotencyService(IMemoryCache memoryCache)
+    // Cache berasingan dengan SizeLimit tersendiri supaya tidak menjejaskan IMemoryCache global
+    // atau menyingkirkan entri cache status aktif pengguna.
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions
     {
-        _memoryCache = memoryCache;
-    }
+        SizeLimit = MaxCacheEntries
+    });
+
+    private readonly ConcurrentDictionary<string, object> _inFlightOperations = new(StringComparer.Ordinal);
 
     public bool IsValidKey(string? idempotencyKey)
     {
@@ -50,7 +52,7 @@ public sealed class MemoryIdempotencyService : IIdempotencyService
     {
         string cacheKey = $"idempotency:aduan:{ownerId:N}:{idempotencyKey}";
 
-        if (_memoryCache.TryGetValue(cacheKey, out CachedEntry<T>? cached) && cached is not null)
+        if (_cache.TryGetValue(cacheKey, out CachedEntry<T>? cached) && cached is not null)
         {
             return string.Equals(cached.RequestFingerprint, requestFingerprint, StringComparison.Ordinal)
                 ? ServiceResult<T>.Success(cached.Value)
@@ -82,6 +84,11 @@ public sealed class MemoryIdempotencyService : IIdempotencyService
         return await existing.Execution.Value;
     }
 
+    public void Dispose()
+    {
+        _cache.Dispose();
+    }
+
     private async Task<ServiceResult<T>> ExecuteAndCacheAsync<T>(
         string cacheKey,
         string requestFingerprint,
@@ -91,7 +98,7 @@ public sealed class MemoryIdempotencyService : IIdempotencyService
     {
         try
         {
-            if (_memoryCache.TryGetValue(cacheKey, out CachedEntry<T>? cached) && cached is not null)
+            if (_cache.TryGetValue(cacheKey, out CachedEntry<T>? cached) && cached is not null)
             {
                 return string.Equals(cached.RequestFingerprint, requestFingerprint, StringComparison.Ordinal)
                     ? ServiceResult<T>.Success(cached.Value)
@@ -111,7 +118,7 @@ public sealed class MemoryIdempotencyService : IIdempotencyService
                     Size = 1
                 };
 
-                _memoryCache.Set(cacheKey, new CachedEntry<T>(requestFingerprint, result.Value), entryOptions);
+                _cache.Set(cacheKey, new CachedEntry<T>(requestFingerprint, result.Value), entryOptions);
             }
 
             return result;

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -20,6 +21,7 @@ public sealed class AduanService : IAduanService
     private const int MaxDescriptionLength = 2000;
     private const int MaxCatatanAdminLength = 1000;
     private const int MaxPageSize = 50;
+    private const int MaxIdRujukanLength = 32;
     private const int MaxIdRujukanAttempts = 3;
     private const int ReferenceCodeRandomLength = 8;
     private const string ReferenceCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -75,7 +77,7 @@ public sealed class AduanService : IAduanService
 
         if (normalizedIdempotencyKey is not null)
         {
-            string requestFingerprint = ComputeCreateFingerprint(description, gambar);
+            string requestFingerprint = await ComputeCreateFingerprintAsync(description, gambar, cancellationToken);
             return await _idempotencyService.ExecuteAsync(
                 pelajarId,
                 normalizedIdempotencyKey,
@@ -265,8 +267,7 @@ public sealed class AduanService : IAduanService
             return ServiceResult<AduanResponse>.Unauthorized(PelajarUnauthorizedMessage);
         }
 
-        string normalizedIdRujukan = idRujukan.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(normalizedIdRujukan))
+        if (!TryNormalizeIdRujukan(idRujukan, out string normalizedIdRujukan))
         {
             return ServiceResult<AduanResponse>.NotFound("Aduan tidak dijumpai.");
         }
@@ -306,8 +307,7 @@ public sealed class AduanService : IAduanService
             return ServiceResult<AduanImageResult>.Unauthorized(PelajarUnauthorizedMessage);
         }
 
-        string normalizedIdRujukan = idRujukan.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(normalizedIdRujukan))
+        if (!TryNormalizeIdRujukan(idRujukan, out string normalizedIdRujukan))
         {
             return ServiceResult<AduanImageResult>.NotFound("Gambar aduan tidak dijumpai.");
         }
@@ -519,8 +519,7 @@ public sealed class AduanService : IAduanService
             return ServiceResult<AdminAduanResponse>.Unauthorized(AdminUnauthorizedMessage);
         }
 
-        string normalizedIdRujukan = idRujukan.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(normalizedIdRujukan))
+        if (!TryNormalizeIdRujukan(idRujukan, out string normalizedIdRujukan))
         {
             return ServiceResult<AdminAduanResponse>.NotFound("Aduan tidak dijumpai.");
         }
@@ -563,8 +562,7 @@ public sealed class AduanService : IAduanService
             return ServiceResult<AduanImageResult>.Unauthorized(AdminUnauthorizedMessage);
         }
 
-        string normalizedIdRujukan = idRujukan.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(normalizedIdRujukan))
+        if (!TryNormalizeIdRujukan(idRujukan, out string normalizedIdRujukan))
         {
             return ServiceResult<AduanImageResult>.NotFound("Gambar aduan tidak dijumpai.");
         }
@@ -619,8 +617,7 @@ public sealed class AduanService : IAduanService
             return ServiceResult<AdminAduanResponse>.Validation("Format RowVersion tidak sah.", errorField: "rowVersion");
         }
 
-        string normalizedIdRujukan = idRujukan.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(normalizedIdRujukan))
+        if (!TryNormalizeIdRujukan(idRujukan, out string normalizedIdRujukan))
         {
             return ServiceResult<AdminAduanResponse>.NotFound("Aduan tidak dijumpai.");
         }
@@ -745,7 +742,7 @@ public sealed class AduanService : IAduanService
         }
 
         DateTimeOffset nowOffsetUtc = _timeProvider.GetUtcNow();
-        DateTime nowUtc = nowOffsetUtc.UtcDateTime;
+        DateTime nowUtc = TruncateToMilliseconds(nowOffsetUtc.UtcDateTime);
         Guid entityId = Guid.CreateVersion7(nowOffsetUtc);
         AduanPelajar? persistedEntity = null;
 
@@ -951,32 +948,65 @@ public sealed class AduanService : IAduanService
         return $"ADN-{year}-{randomPart}";
     }
 
-    private static string ComputeCreateFingerprint(string? description, ImageUploadInput? gambar)
+    private static bool TryNormalizeIdRujukan(string? rawIdRujukan, out string normalizedIdRujukan)
+    {
+        if (string.IsNullOrWhiteSpace(rawIdRujukan))
+        {
+            normalizedIdRujukan = string.Empty;
+            return false;
+        }
+
+        string trimmed = rawIdRujukan.Trim();
+        if (trimmed.Length == 0 || trimmed.Length > MaxIdRujukanLength || trimmed.Contains('\0'))
+        {
+            normalizedIdRujukan = string.Empty;
+            return false;
+        }
+
+        normalizedIdRujukan = trimmed.ToUpperInvariant();
+        return true;
+    }
+
+    private static async Task<string> ComputeCreateFingerprintAsync(
+        string? description,
+        ImageUploadInput? gambar,
+        CancellationToken cancellationToken)
     {
         using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         string normalizedDescription = description?.Trim() ?? string.Empty;
         hasher.AppendData(Encoding.UTF8.GetBytes(normalizedDescription));
 
-        Span<byte> lengthBytes = stackalloc byte[sizeof(long)];
+        byte[] lengthBytes = new byte[sizeof(long)];
         BinaryPrimitives.WriteInt64BigEndian(lengthBytes, gambar?.Length ?? -1L);
         hasher.AppendData(lengthBytes);
 
         if (gambar is not null && gambar.Content.CanSeek)
         {
             long originalPosition = gambar.Content.Position;
-            byte[] sample = new byte[Math.Min(4096, (int)Math.Max(0, gambar.Length))];
-            try
+            int sampleLength = (int)Math.Min(4096L, Math.Max(0L, gambar.Length));
+
+            if (sampleLength > 0)
             {
-                int read = gambar.Content.Read(sample, 0, sample.Length);
-                if (read > 0)
+                byte[] sample = ArrayPool<byte>.Shared.Rent(sampleLength);
+                try
                 {
-                    hasher.AppendData(sample.AsSpan(0, read));
+                    int read = await gambar.Content.ReadAtLeastAsync(
+                        sample.AsMemory(0, sampleLength),
+                        sampleLength,
+                        throwOnEndOfStream: false,
+                        cancellationToken);
+
+                    if (read > 0)
+                    {
+                        hasher.AppendData(sample.AsSpan(0, read));
+                    }
                 }
-            }
-            finally
-            {
-                gambar.Content.Position = originalPosition;
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(sample);
+                    gambar.Content.Position = originalPosition;
+                }
             }
         }
 

@@ -13,5 +13,7 @@ public static class AppPolicies
     public const string ApiGeneralRateLimit = "api-general";
     public const string AduanCreateRateLimit = "aduan-create";
     public const string HealthCheckRateLimit = "health-check";
+
+    public const string FrontendCors = "frontend-cors";
 }
 

@@ -1,39 +1,97 @@
-﻿<div class="top-row ps-3 navbar navbar-dark">
+﻿@inject IAuthStateService AuthState
+@implements IDisposable
+
+<div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
-        <a class="navbar-brand" href="">ComplaintManagementSystem.Frontend</a>
-        <button title="Navigation menu" class="navbar-toggler" @onclick="ToggleNavMenu">
+        <a class="navbar-brand fw-bold" href="">Aduan Pelajar</a>
+        <button title="Menu navigasi" class="navbar-toggler" @onclick="ToggleNavMenu" aria-expanded="@(!_collapseNavMenu)">
             <span class="navbar-toggler-icon"></span>
         </button>
     </div>
 </div>
 
 <div class="@NavMenuCssClass nav-scrollable" @onclick="ToggleNavMenu">
-    <nav class="nav flex-column">
+    <nav class="nav flex-column" aria-label="Navigasi utama">
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
+                Utama
             </NavLink>
         </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="counter">
-                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Counter
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="weather">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather
-            </NavLink>
-        </div>
+
+        @if (AuthState.IsPelajar)
+        {
+            <div class="nav-section-label px-3">Portal Pelajar</div>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="student/aduan" Match="NavLinkMatch.All">
+                    Senarai Aduan Saya
+                </NavLink>
+            </div>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="student/aduan/baru">
+                    Hantar Aduan Baharu
+                </NavLink>
+            </div>
+        }
+        else if (AuthState.IsAdmin)
+        {
+            <div class="nav-section-label px-3">Portal Admin</div>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/aduan" Match="NavLinkMatch.Prefix">
+                    Semua Aduan
+                </NavLink>
+            </div>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/students" Match="NavLinkMatch.Prefix">
+                    Pengurusan Pelajar
+                </NavLink>
+            </div>
+        }
+        else
+        {
+            <div class="nav-section-label px-3">Pelajar</div>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="student/login">
+                    Log Masuk Pelajar
+                </NavLink>
+            </div>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="student/register">
+                    Daftar Akaun Pelajar
+                </NavLink>
+            </div>
+
+            <div class="nav-section-label px-3">Pentadbir</div>
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/login">
+                    Log Masuk Admin
+                </NavLink>
+            </div>
+        }
     </nav>
 </div>
 
 @code {
-    private bool collapseNavMenu = true;
+    private bool _collapseNavMenu = true;
 
-    private string? NavMenuCssClass => collapseNavMenu ? "collapse" : null;
+    private string? NavMenuCssClass => _collapseNavMenu ? "collapse" : null;
+
+    protected override void OnInitialized()
+    {
+        AuthState.StateChanged += HandleAuthStateChanged;
+    }
+
+    private void HandleAuthStateChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     private void ToggleNavMenu()
     {
-        collapseNavMenu = !collapseNavMenu;
+        _collapseNavMenu = !_collapseNavMenu;
+    }
+
+    public void Dispose()
+    {
+        AuthState.StateChanged -= HandleAuthStateChanged;
     }
 }

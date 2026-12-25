@@ -1,0 +1,116 @@
+@page "/admin/login"
+@inject IAuthApiClient AuthApiClient
+@inject IAuthStateService AuthState
+@inject NavigationManager Navigation
+
+<PageTitle>Log Masuk Admin — Sistem Pengurusan Aduan Pelajar</PageTitle>
+
+<div class="cms-auth-wrapper">
+    <div class="cms-card cms-card-elevated">
+        <h1 class="h3 mb-1">Portal Pentadbir (Admin)</h1>
+        <p class="cms-page-subtitle mb-4">Log masuk menggunakan akaun pentadbir rasmi.</p>
+
+        @if (AuthState.SessionExpiredNotice)
+        {
+            <ApiAlert Message="Sesi admin anda telah tamat tempoh. Sila log masuk semula." Variant="warning" Title="Sesi Tamat" />
+        }
+
+        <ApiAlert Message="@_errorMessage" RetryAfterSeconds="@_retryAfterSeconds" />
+
+        <EditForm Model="_form" OnValidSubmit="HandleSubmitAsync" FormName="admin-login-form">
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="admin-email">Emel Admin</label>
+                <input id="admin-email"
+                       type="email"
+                       class="form-control"
+                       @bind="_form.Email"
+                       autocomplete="username"
+                       maxlength="256"
+                       placeholder="admin@institusi.edu.my"
+                       required />
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-semibold" for="admin-password">Kata Laluan</label>
+                <input id="admin-password"
+                       type="password"
+                       class="form-control"
+                       @bind="_form.Password"
+                       autocomplete="current-password"
+                       maxlength="128"
+                       required />
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 py-2" disabled="@_isSubmitting">
+                @(_isSubmitting ? "Sedang mengesahkan..." : "Log Masuk sebagai Admin")
+            </button>
+        </EditForm>
+
+        <hr class="my-4" />
+        <div class="text-center small text-muted">
+            Anda pelajar? <a href="/student/login" class="fw-semibold">Ke Log Masuk Pelajar</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    private readonly AdminLoginFormModel _form = new();
+    private bool _isSubmitting;
+    private string? _errorMessage;
+    private int? _retryAfterSeconds;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        if (AuthState.IsAdmin)
+        {
+            Navigation.NavigateTo("/admin/aduan", replace: true);
+        }
+        else if (AuthState.IsPelajar)
+        {
+            Navigation.NavigateTo("/student/aduan", replace: true);
+        }
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        _errorMessage = null;
+        _retryAfterSeconds = null;
+
+        string email = _form.Email?.Trim() ?? string.Empty;
+        string password = _form.Password ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
+        {
+            _errorMessage = "Sila isi emel admin dan kata laluan.";
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            ApiResult<AuthTokenResponseDto<AdminProfileDto>> result =
+                await AuthApiClient.LoginAdminAsync(new AdminLoginRequestDto(email, password));
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Log masuk admin gagal.";
+                _retryAfterSeconds = result.RetryAfterSeconds;
+                return;
+            }
+
+            await AuthState.SignInAdminAsync(result.Value);
+            Navigation.NavigateTo("/admin/aduan", replace: true);
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private sealed class AdminLoginFormModel
+    {
+        public string? Email { get; set; }
+        public string? Password { get; set; }
+    }
+}
+

@@ -19,4 +19,9 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="ComplaintManagementSystem.UnitTests" />
+    <InternalsVisibleTo Include="ComplaintManagementSystem.IntegrationTests" />
+  </ItemGroup>
+
 </Project>

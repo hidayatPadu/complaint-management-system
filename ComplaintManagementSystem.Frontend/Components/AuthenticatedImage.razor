@@ -1,0 +1,143 @@
+@inject IStudentAduanApiClient StudentApiClient
+@inject IAdminApiClient AdminApiClient
+@inject IImageBlobInterop ImageBlobInterop
+@implements IAsyncDisposable
+
+@if (_isLoading)
+{
+    <div class="d-flex align-items-center gap-2 text-muted py-3">
+        <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
+        <span>Memuatkan gambar bukti...</span>
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <ApiAlert Message="@_errorMessage" RetryAfterSeconds="@_retryAfterSeconds" Variant="warning" Title="Gambar Tidak Dapat Dipaparkan" OnRetry="LoadImageAsync" />
+}
+else if (!string.IsNullOrWhiteSpace(_objectUrl))
+{
+    <div>
+        <img src="@_objectUrl" alt="@AltText" class="cms-image-preview" />
+        <div class="small text-muted mt-2">
+            Format: <span class="cms-mono">@_contentType</span>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string IdRujukan { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool IsAdmin { get; set; }
+
+    [Parameter]
+    public string AltText { get; set; } = "Gambar bukti aduan";
+
+    private string? _loadedKey;
+    private string? _objectUrl;
+    private string? _contentType;
+    private string? _errorMessage;
+    private int? _retryAfterSeconds;
+    private bool _isLoading;
+    private bool _disposed;
+    private CancellationTokenSource? _loadCts;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        string key = $"{IsAdmin}:{IdRujukan}";
+        if (string.Equals(_loadedKey, key, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _loadedKey = key;
+        await LoadImageAsync();
+    }
+
+    private async Task LoadImageAsync()
+    {
+        if (string.IsNullOrWhiteSpace(IdRujukan))
+        {
+            return;
+        }
+
+        CancelPendingLoad();
+        _loadCts = new CancellationTokenSource();
+        CancellationToken token = _loadCts.Token;
+
+        await RevokeCurrentUrlAsync();
+        _isLoading = true;
+        _errorMessage = null;
+        _retryAfterSeconds = null;
+        _contentType = null;
+
+        try
+        {
+            ApiResult<ImageBinaryContent> result = IsAdmin
+                ? await AdminApiClient.GetAduanGambarAsync(IdRujukan, token)
+                : await StudentApiClient.GetGambarAsync(IdRujukan, token);
+
+            if (_disposed || token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Gambar tidak dijumpai di pelayan.";
+                _retryAfterSeconds = result.RetryAfterSeconds;
+                return;
+            }
+
+            string url = await ImageBlobInterop.CreateObjectUrlAsync(
+                result.Value.Bytes,
+                result.Value.ContentType);
+
+            if (_disposed || token.IsCancellationRequested)
+            {
+                await ImageBlobInterop.RevokeObjectUrlAsync(url);
+                return;
+            }
+
+            _objectUrl = url;
+            _contentType = result.Value.ContentType;
+        }
+        catch (OperationCanceledException)
+        {
+            // Permintaan dibatalkan kerana parameter berubah atau komponen dinyahpasang.
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task RevokeCurrentUrlAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_objectUrl))
+        {
+            string urlToRevoke = _objectUrl;
+            _objectUrl = null;
+            await ImageBlobInterop.RevokeObjectUrlAsync(urlToRevoke);
+        }
+    }
+
+    private void CancelPendingLoad()
+    {
+        if (_loadCts is not null)
+        {
+            _loadCts.Cancel();
+            _loadCts.Dispose();
+            _loadCts = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        CancelPendingLoad();
+        await RevokeCurrentUrlAsync();
+    }
+}
+

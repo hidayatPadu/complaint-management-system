@@ -1,0 +1,77 @@
+@if (!string.IsNullOrWhiteSpace(Message) || (FieldErrors is not null && FieldErrors.Count > 0))
+{
+    <div class="alert @AlertCssClass mb-3" role="alert">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+            <div>
+                <div class="fw-semibold">@TitleText</div>
+                @if (!string.IsNullOrWhiteSpace(Message))
+                {
+                    <div class="mt-1">@Message</div>
+                }
+                @if (RetryAfterSeconds.HasValue)
+                {
+                    <div class="small mt-1">
+                        Sila cuba semula selepas <strong>@RetryAfterSeconds.Value saat</strong>.
+                    </div>
+                }
+                @if (FieldErrors is not null && FieldErrors.Count > 0)
+                {
+                    <ul class="mb-0 mt-2 ps-3 small">
+                        @foreach (KeyValuePair<string, string[]> entry in FieldErrors)
+                        {
+                            @foreach (string err in entry.Value)
+                            {
+                                <li><span class="fw-semibold">@entry.Key:</span> @err</li>
+                            }
+                        }
+                    </ul>
+                }
+            </div>
+            @if (OnRetry.HasDelegate)
+            {
+                <button type="button" class="btn btn-sm btn-outline-dark" @onclick="OnRetry">
+                    Cuba Semula
+                </button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public string? Message { get; set; }
+
+    [Parameter]
+    public IReadOnlyDictionary<string, string[]>? FieldErrors { get; set; }
+
+    [Parameter]
+    public int? RetryAfterSeconds { get; set; }
+
+    [Parameter]
+    public string Variant { get; set; } = "danger";
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public EventCallback OnRetry { get; set; }
+
+    private string AlertCssClass => Variant switch
+    {
+        "warning" => "alert-warning",
+        "info" => "alert-info",
+        "success" => "alert-success",
+        _ => "alert-danger"
+    };
+
+    private string TitleText => !string.IsNullOrWhiteSpace(Title)
+        ? Title
+        : Variant switch
+        {
+            "warning" => "Perhatian",
+            "info" => "Maklumat",
+            "success" => "Berjaya",
+            _ => "Ralat"
+        };
+}
+

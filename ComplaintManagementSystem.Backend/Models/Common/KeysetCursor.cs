@@ -36,7 +36,8 @@ internal static class KeysetCursor
         }
 
         Span<byte> payload = stackalloc byte[PayloadByteLength];
-        if (!Base64Url.TryDecodeFromChars(trimmed, payload, out int bytesWritten) ||
+        if (!Base64Url.IsValid(trimmed) ||
+            !Base64Url.TryDecodeFromChars(trimmed, payload, out int bytesWritten) ||
             bytesWritten != PayloadByteLength)
         {
             return false;

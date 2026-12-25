@@ -1,0 +1,7 @@
+<span class="@AduanStatusHelper.GetBadgeCssClass(Status)">@AduanStatusHelper.GetDisplayLabel(Status)</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public string? Status { get; set; }
+}
+

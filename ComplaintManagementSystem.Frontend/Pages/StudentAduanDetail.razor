@@ -1,0 +1,122 @@
+@page "/student/aduan/{IdRujukan}"
+@inject IStudentAduanApiClient StudentApiClient
+
+<PageTitle>Butiran Aduan @IdRujukan — Sistem Pengurusan Aduan Pelajar</PageTitle>
+
+<AuthGuard RequiredRole="@UserSession.RolePelajar">
+    <div class="cms-page-header">
+        <div>
+            <h1 class="h2 mb-1">Butiran Aduan</h1>
+            <p class="cms-page-subtitle cms-mono">@IdRujukan</p>
+        </div>
+        <a class="btn btn-outline-secondary" href="/student/aduan">Kembali ke Senarai</a>
+    </div>
+
+    <ApiAlert Message="@_errorMessage" RetryAfterSeconds="@_retryAfterSeconds" OnRetry="LoadAsync" />
+
+    @if (_isLoading)
+    {
+        <div class="cms-card text-center py-5">
+            <div class="spinner-border text-primary" role="status" aria-hidden="true"></div>
+            <p class="mt-2 mb-0 text-muted">Memuatkan butiran aduan...</p>
+        </div>
+    }
+    else if (_aduan is not null)
+    {
+        <div class="row g-4">
+            <div class="col-12 col-lg-8">
+                <div class="cms-card mb-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <span class="cms-mono fw-bold fs-5">@_aduan.IdRujukan</span>
+                        <StatusBadge Status="@_aduan.Status" />
+                    </div>
+
+                    <h2 class="h6 text-muted text-uppercase mb-2">Penerangan Aduan</h2>
+                    <div class="cms-description-box mb-4">@_aduan.Description</div>
+
+                    <h2 class="h6 text-muted text-uppercase mb-2">Catatan Admin</h2>
+                    @if (!string.IsNullOrWhiteSpace(_aduan.CatatanAdmin))
+                    {
+                        <div class="cms-description-box">@_aduan.CatatanAdmin</div>
+                    }
+                    else
+                    {
+                        <p class="text-muted mb-0 fst-italic">Belum ada catatan daripada admin.</p>
+                    }
+                </div>
+
+                @if (_aduan.AdaGambar)
+                {
+                    <div class="cms-card">
+                        <h2 class="h6 text-muted text-uppercase mb-3">Gambar Bukti</h2>
+                        <AuthenticatedImage IdRujukan="@_aduan.IdRujukan" IsAdmin="false" AltText="@($"Gambar bukti aduan {_aduan.IdRujukan}")" />
+                    </div>
+                }
+            </div>
+
+            <div class="col-12 col-lg-4">
+                <div class="cms-card">
+                    <h2 class="h6 text-muted text-uppercase mb-3">Maklumat Rekod</h2>
+                    <dl class="mb-0">
+                        <dt class="small text-muted">Status Semasa</dt>
+                        <dd class="mb-3"><StatusBadge Status="@_aduan.Status" /></dd>
+
+                        <dt class="small text-muted">Tarikh Dihantar (MYT)</dt>
+                        <dd class="mb-3">@FormatMalaysiaTime(_aduan.CreatedAtUtc)</dd>
+
+                        <dt class="small text-muted">Kemas Kini Terakhir (MYT)</dt>
+                        <dd class="mb-0">@(_aduan.UpdatedAtUtc.HasValue ? FormatMalaysiaTime(_aduan.UpdatedAtUtc.Value) : "-")</dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+    }
+</AuthGuard>
+
+@code {
+    [Parameter]
+    public string IdRujukan { get; set; } = string.Empty;
+
+    private AduanResponseDto? _aduan;
+    private bool _isLoading;
+    private string? _errorMessage;
+    private int? _retryAfterSeconds;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+        _retryAfterSeconds = null;
+        _aduan = null;
+
+        try
+        {
+            ApiResult<AduanResponseDto> result = await StudentApiClient.GetByIdRujukanAsync(IdRujukan);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Aduan tidak dijumpai.";
+                _retryAfterSeconds = result.RetryAfterSeconds;
+                return;
+            }
+
+            _aduan = result.Value;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static string FormatMalaysiaTime(DateTime utcDateTime)
+    {
+        DateTimeOffset myt = new DateTimeOffset(DateTime.SpecifyKind(utcDateTime, DateTimeKind.Utc))
+            .ToOffset(TimeSpan.FromHours(8));
+        return myt.ToString("dd/MM/yyyy HH:mm:ss");
+    }
+}
+

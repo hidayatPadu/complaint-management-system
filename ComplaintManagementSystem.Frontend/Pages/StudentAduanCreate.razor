@@ -1,0 +1,230 @@
+@page "/student/aduan/baru"
+@inject IStudentAduanApiClient StudentApiClient
+@inject IImageBlobInterop ImageBlobInterop
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<PageTitle>Hantar Aduan Baharu — Sistem Pengurusan Aduan Pelajar</PageTitle>
+
+<AuthGuard RequiredRole="@UserSession.RolePelajar">
+    <div class="cms-page-header">
+        <div>
+            <h1 class="h2 mb-1">Hantar Aduan Baharu</h1>
+            <p class="cms-page-subtitle">Terangkan isu anda dengan jelas dan lampirkan gambar bukti jika perlu.</p>
+        </div>
+        <a class="btn btn-outline-secondary" href="/student/aduan">Kembali ke Senarai</a>
+    </div>
+
+    <div class="cms-card">
+        <ApiAlert Message="@_errorMessage" FieldErrors="@_fieldErrors" RetryAfterSeconds="@_retryAfterSeconds" />
+
+        <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <label class="form-label fw-semibold mb-0" for="aduan-description">Penerangan Aduan</label>
+                <span class="@CounterCssClass">@_description.Length / @InputValidationHelper.MaxDescriptionLength</span>
+            </div>
+            <textarea id="aduan-description"
+                      class="form-control"
+                      rows="6"
+                      maxlength="@InputValidationHelper.MaxDescriptionLength"
+                      value="@_description"
+                      @oninput="OnDescriptionInput"
+                      placeholder="Contoh: Lampu di bilik kuliah B204 berkelip dan tidak berfungsi sejak pagi tadi..."
+                      disabled="@_isSubmitting"></textarea>
+            <div class="form-text">Sila nyatakan lokasi, masa kejadian, dan perincian kerosakan/masalah.</div>
+        </div>
+
+        <div class="mb-4">
+            <label class="form-label fw-semibold" for="aduan-image">Gambar Bukti (Pilihan)</label>
+            <InputFile id="aduan-image"
+                       class="form-control"
+                       accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                       OnChange="OnImageSelectedAsync"
+                       disabled="@_isSubmitting" />
+            <div class="form-text">Format dibenarkan: JPEG, PNG, atau WebP. Saiz maksimum: 5 MB.</div>
+
+            @if (!string.IsNullOrWhiteSpace(_imageError))
+            {
+                <div class="validation-message">@_imageError</div>
+            }
+
+            @if (_imageBytes is not null && !string.IsNullOrWhiteSpace(_previewObjectUrl))
+            {
+                <div class="mt-3 p-3 border rounded-3 bg-light">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div class="small">
+                            <strong>@_imageFileName</strong>
+                            <span class="text-muted">(@InputValidationHelper.FormatFileSize(_imageBytes.Length))</span>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="RemoveImageAsync" disabled="@_isSubmitting">
+                            Buang Gambar
+                        </button>
+                    </div>
+                    <img src="@_previewObjectUrl" alt="Pratonton gambar bukti" class="cms-image-preview" />
+                </div>
+            }
+        </div>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 pt-2 border-top">
+            <div class="small text-muted">
+                Idempotency-Key: <span class="cms-mono">@_idempotencyKey</span>
+            </div>
+            <div class="d-flex gap-2">
+                <a class="btn btn-outline-secondary" href="/student/aduan">Batal</a>
+                <button type="button" class="btn btn-primary px-4" @onclick="SubmitAsync" disabled="@_isSubmitting">
+                    @(_isSubmitting ? "Sedang menghantar..." : "Hantar Aduan")
+                </button>
+            </div>
+        </div>
+    </div>
+</AuthGuard>
+
+@code {
+    private string _description = string.Empty;
+    private byte[]? _imageBytes;
+    private string? _imageFileName;
+    private string? _imageContentType;
+    private string? _previewObjectUrl;
+    private string? _imageError;
+    private string _idempotencyKey = GenerateIdempotencyKey();
+    private bool _isSubmitting;
+    private string? _errorMessage;
+    private IReadOnlyDictionary<string, string[]>? _fieldErrors;
+    private int? _retryAfterSeconds;
+
+    private string CounterCssClass
+    {
+        get
+        {
+            if (_description.Length >= InputValidationHelper.MaxDescriptionLength)
+            {
+                return "cms-char-counter at-limit";
+            }
+
+            if (_description.Length >= InputValidationHelper.MaxDescriptionLength - 200)
+            {
+                return "cms-char-counter near-limit";
+            }
+
+            return "cms-char-counter";
+        }
+    }
+
+    private void OnDescriptionInput(ChangeEventArgs e)
+    {
+        string nextValue = e.Value?.ToString() ?? string.Empty;
+        if (!string.Equals(_description, nextValue, StringComparison.Ordinal))
+        {
+            _description = nextValue;
+            // Jana kunci baharu apabila payload berubah supaya backend tidak memulangkan 409 idempotency mismatch.
+            _idempotencyKey = GenerateIdempotencyKey();
+        }
+    }
+
+    private async Task OnImageSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _imageError = null;
+        IBrowserFile file = e.File;
+
+        string? validationError = InputValidationHelper.ValidateImageFile(file.Name, file.ContentType, file.Size);
+        if (validationError is not null)
+        {
+            _imageError = validationError;
+            await RemoveImageAsync();
+            return;
+        }
+
+        try
+        {
+            await using Stream stream = file.OpenReadStream(maxAllowedSize: InputValidationHelper.MaxImageBytes);
+            using MemoryStream buffer = new((int)Math.Min(file.Size, InputValidationHelper.MaxImageBytes));
+            await stream.CopyToAsync(buffer);
+
+            await RevokePreviewAsync();
+            _imageBytes = buffer.ToArray();
+            _imageFileName = file.Name;
+            _imageContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
+            _previewObjectUrl = await ImageBlobInterop.CreateObjectUrlAsync(_imageBytes, _imageContentType);
+            _idempotencyKey = GenerateIdempotencyKey();
+        }
+        catch (IOException)
+        {
+            _imageError = $"Saiz fail melebihi had maksimum {InputValidationHelper.FormatFileSize(InputValidationHelper.MaxImageBytes)}.";
+            await RemoveImageAsync();
+        }
+    }
+
+    private async Task RemoveImageAsync()
+    {
+        await RevokePreviewAsync();
+        _imageBytes = null;
+        _imageFileName = null;
+        _imageContentType = null;
+        _idempotencyKey = GenerateIdempotencyKey();
+    }
+
+    private async Task SubmitAsync()
+    {
+        _errorMessage = null;
+        _fieldErrors = null;
+        _retryAfterSeconds = null;
+
+        string trimmed = _description.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            _errorMessage = "Penerangan aduan wajib diisi.";
+            return;
+        }
+
+        if (trimmed.Length > InputValidationHelper.MaxDescriptionLength)
+        {
+            _errorMessage = $"Penerangan aduan tidak boleh melebihi {InputValidationHelper.MaxDescriptionLength} aksara.";
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            ApiResult<AduanResponseDto> result = await StudentApiClient.CreateAsync(
+                trimmed,
+                _imageBytes,
+                _imageFileName,
+                _imageContentType,
+                _idempotencyKey);
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Gagal menghantar aduan.";
+                _fieldErrors = result.FieldErrors;
+                _retryAfterSeconds = result.RetryAfterSeconds;
+                return;
+            }
+
+            await RevokePreviewAsync();
+            _idempotencyKey = GenerateIdempotencyKey();
+            Navigation.NavigateTo($"/student/aduan/{Uri.EscapeDataString(result.Value.IdRujukan)}");
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task RevokePreviewAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_previewObjectUrl))
+        {
+            string url = _previewObjectUrl;
+            _previewObjectUrl = null;
+            await ImageBlobInterop.RevokeObjectUrlAsync(url);
+        }
+    }
+
+    private static string GenerateIdempotencyKey() => Guid.NewGuid().ToString("N");
+
+    public async ValueTask DisposeAsync()
+    {
+        await RevokePreviewAsync();
+    }
+}
+

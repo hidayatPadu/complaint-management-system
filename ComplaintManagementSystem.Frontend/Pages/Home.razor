@@ -1,7 +1,135 @@
 ﻿@page "/"
+@inject IHealthApiClient HealthApiClient
+@inject IAuthStateService AuthState
+@inject ApiOptions ApiOptions
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Utama — Sistem Pengurusan Aduan Pelajar</PageTitle>
 
-<h1>Hello, world!</h1>
+<section class="cms-hero">
+    <h1>Sistem Pengurusan Aduan Pelajar</h1>
+    <p class="mb-4">
+        Platform rasmi untuk pelajar menghantar, menjejaki, dan memantau aduan beserta bukti gambar secara selamat, pantas, dan teratur.
+    </p>
 
-Welcome to your new app.
+    <div class="d-flex flex-wrap gap-2">
+        @if (AuthState.IsPelajar)
+        {
+            <a class="btn btn-light fw-semibold" href="/student/aduan/baru">Hantar Aduan Baharu</a>
+            <a class="btn btn-outline-light" href="/student/aduan">Lihat Senarai Aduan</a>
+        }
+        else if (AuthState.IsAdmin)
+        {
+            <a class="btn btn-light fw-semibold" href="/admin/aduan">Urus Semua Aduan</a>
+            <a class="btn btn-outline-light" href="/admin/students">Pengurusan Pelajar</a>
+        }
+        else
+        {
+            <a class="btn btn-light fw-semibold" href="/student/login">Log Masuk Pelajar</a>
+            <a class="btn btn-outline-light" href="/student/register">Daftar Akaun Pelajar</a>
+            <a class="btn btn-outline-light" href="/admin/login">Portal Admin</a>
+        }
+    </div>
+</section>
+
+<div class="row g-4">
+    <div class="col-12 col-lg-7">
+        <div class="cms-card h-100">
+            <h2 class="h5 mb-3">Ringkasan Aliran Sistem</h2>
+            <div class="row g-3">
+                <div class="col-12 col-sm-6">
+                    <div class="p-3 rounded-3 bg-light border h-100">
+                        <div class="fw-semibold mb-1">1. Hantar Aduan Selamat</div>
+                        <div class="small text-muted">
+                            Pelajar boleh menghantar keterangan aduan (hingga 2,000 aksara) bersama gambar bukti JPEG, PNG, atau WebP (hingga 5 MB). Dilindungi dengan <code>Idempotency-Key</code>.
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <div class="p-3 rounded-3 bg-light border h-100">
+                        <div class="fw-semibold mb-1">2. Pantau Status Terkini</div>
+                        <div class="small text-muted">
+                            Semak kemajuan aduan dari <strong>Baru</strong> &rarr; <strong>Dalam Proses</strong> &rarr; <strong>Selesai</strong> atau <strong>Ditolak</strong> berserta catatan admin.
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <div class="p-3 rounded-3 bg-light border h-100">
+                        <div class="fw-semibold mb-1">3. Paginasi Cursor Pantas</div>
+                        <div class="small text-muted">
+                            Menyokong kedua-dua mod <strong>Keyset Cursor</strong> (untuk prestasi tinggi) dan mod halaman bernombor bagi kedua-dua portal.
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <div class="p-3 rounded-3 bg-light border h-100">
+                        <div class="fw-semibold mb-1">4. Kawalan Konflik Data</div>
+                        <div class="small text-muted">
+                            Kemas kini status aduan dan akaun pelajar menggunakan <code>RowVersion</code> supaya perubahan serentak oleh admin tidak saling menimpa.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="cms-card h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h5 mb-0">Status Sambungan Sistem</h2>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="CheckHealthAsync" disabled="@_isCheckingHealth">
+                    @(_isCheckingHealth ? "Menyemak..." : "Semak Semula")
+                </button>
+            </div>
+
+            <div class="small text-muted mb-3">
+                Alamat API: <span class="cms-mono">@ApiOptions.BaseUrl</span>
+            </div>
+
+            @if (_isCheckingHealth)
+            {
+                <div class="d-flex align-items-center gap-2 text-muted py-2">
+                    <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
+                    <span>Menyemak sambungan API &amp; pangkalan data...</span>
+                </div>
+            }
+            else if (_healthResult is { IsSuccess: true, Value: not null })
+            {
+                <div class="alert alert-success mb-0">
+                    <div class="fw-semibold">Sistem Beroperasi Normal</div>
+                    <div class="small mt-1">
+                        Status DB: <strong>@_healthResult.Value.Status</strong><br />
+                        Sumber: <span class="cms-mono">@_healthResult.Value.Database</span>
+                    </div>
+                </div>
+            }
+            else if (_healthResult is not null)
+            {
+                <ApiAlert Message="@_healthResult.ErrorMessage" RetryAfterSeconds="@_healthResult.RetryAfterSeconds" Title="Sambungan Bermasalah" />
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private ApiResult<DatabaseHealthResponseDto>? _healthResult;
+    private bool _isCheckingHealth;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        await CheckHealthAsync();
+    }
+
+    private async Task CheckHealthAsync()
+    {
+        _isCheckingHealth = true;
+        try
+        {
+            _healthResult = await HealthApiClient.CheckDatabaseAsync();
+        }
+        finally
+        {
+            _isCheckingHealth = false;
+        }
+    }
+}

@@ -91,6 +91,36 @@ public static class ServiceCollectionExtensions
                 }
             });
 
+        // Konfigurasi CORS ketat (tiada AllowAnyOrigin; kosong secara lalai dalam Production).
+        services
+            .AddOptions<CorsOptions>()
+            .BindConfiguration(CorsOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddCors();
+
+        services
+            .AddOptions<Microsoft.AspNetCore.Cors.Infrastructure.CorsOptions>()
+            .Configure<IOptions<CorsOptions>>((corsOptions, appCorsAccessor) =>
+            {
+                string[] allowedOrigins = appCorsAccessor.Value.AllowedOrigins;
+
+                corsOptions.AddPolicy(AppPolicies.FrontendCors, policy =>
+                {
+                    if (allowedOrigins.Length > 0)
+                    {
+                        policy.WithOrigins(allowedOrigins);
+                    }
+
+                    policy
+                        .WithMethods("GET", "POST", "PATCH", "OPTIONS")
+                        .WithHeaders("Authorization", "Content-Type", "Idempotency-Key")
+                        .WithExposedHeaders("Retry-After", "Location")
+                        .SetPreflightMaxAge(TimeSpan.FromMinutes(10));
+                });
+            });
+
         // Had saiz multipart form diterbitkan terus daripada FileStorageOptions (elak nilai hardcode).
         services
             .AddOptions<FormOptions>()

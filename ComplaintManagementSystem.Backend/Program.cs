@@ -37,6 +37,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+app.UseCors(AppPolicies.FrontendCors);
+
 // Elak pemampatan HTTP ke atas respons login/register yang mengandungi token JWT (pencegahan serangan BREACH).
 app.Use(static (context, next) =>
 {
@@ -64,3 +66,5 @@ app.MapHealthEndpoints();
 app.MapAduanEndpoints();
 
 app.Run();
+
+public partial class Program;

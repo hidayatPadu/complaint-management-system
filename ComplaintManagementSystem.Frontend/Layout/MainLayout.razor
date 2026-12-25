@@ -1,16 +1,62 @@
 ﻿@inherits LayoutComponentBase
+@inject IAuthStateService AuthState
+@inject NavigationManager Navigation
+@implements IDisposable
+
 <div class="page">
-    <div class="sidebar">
+    <aside class="sidebar">
         <NavMenu />
-    </div>
+    </aside>
 
     <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+        <header class="top-row px-4">
+            <div class="d-flex align-items-center gap-2 text-truncate">
+                @if (AuthState.IsAuthenticated && AuthState.CurrentSession is UserSession session)
+                {
+                    <span class="cms-badge cms-badge-neutral">@session.Role</span>
+                    <span class="fw-semibold text-dark text-truncate" title="@session.Email">@session.Nama</span>
+                    @if (!string.IsNullOrWhiteSpace(session.NoMatrik))
+                    {
+                        <span class="text-muted small d-none d-md-inline cms-mono">(@session.NoMatrik)</span>
+                    }
+                    <button type="button" class="btn btn-sm btn-outline-danger ms-2" @onclick="LogoutAsync">
+                        Log Keluar
+                    </button>
+                }
+                else
+                {
+                    <a class="btn btn-sm btn-outline-primary" href="/student/login">Log Masuk Pelajar</a>
+                    <a class="btn btn-sm btn-primary ms-2" href="/admin/login">Log Masuk Admin</a>
+                }
+            </div>
+        </header>
 
-        <article class="content px-4">
+        <article class="content px-4 pb-5">
             @Body
         </article>
     </main>
 </div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        AuthState.StateChanged += HandleAuthStateChanged;
+        await AuthState.InitializeAsync();
+    }
+
+    private void HandleAuthStateChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthState.SignOutAsync(sessionExpired: false);
+        Navigation.NavigateTo("/");
+    }
+
+    public void Dispose()
+    {
+        AuthState.StateChanged -= HandleAuthStateChanged;
+    }
+}

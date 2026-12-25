@@ -1,0 +1,324 @@
+@page "/admin/students"
+@inject IAdminApiClient AdminApiClient
+
+<PageTitle>Pengurusan Pelajar (Admin) — Sistem Pengurusan Aduan Pelajar</PageTitle>
+
+<AuthGuard RequiredRole="@UserSession.RoleAdmin">
+    <div class="cms-page-header">
+        <div>
+            <h1 class="h2 mb-1">Pengurusan Akaun Pelajar</h1>
+            <p class="cms-page-subtitle">Semak senarai pelajar berdaftar dan aktifkan atau nyahaktifkan akaun.</p>
+        </div>
+        <a class="btn btn-outline-secondary" href="/admin/aduan">Kembali ke Senarai Aduan</a>
+    </div>
+
+    <div class="cms-card mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-sm-6 col-md-4">
+                <label class="form-label small fw-semibold" for="students-mode-select">Mod Paginasi</label>
+                <select id="students-mode-select" class="form-select" value="@_useCursorMode" @onchange="OnModeChangedAsync">
+                    <option value="true">Cursor (Pantas)</option>
+                    <option value="false">Halaman Bernombor</option>
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-md-2">
+                <button type="button" class="btn btn-outline-secondary w-100" @onclick="ReloadAsync" disabled="@_isLoading">
+                    Muat Semula
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <ApiAlert Message="@_errorMessage" FieldErrors="@_fieldErrors" RetryAfterSeconds="@_retryAfterSeconds" OnRetry="ReloadAsync" />
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <ApiAlert Message="@_successMessage" Variant="success" Title="Berjaya" />
+    }
+
+    <div class="cms-card p-0 overflow-hidden">
+        @if (_isLoading && _items.Count == 0)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status" aria-hidden="true"></div>
+                <p class="mt-2 mb-0 text-muted">Memuatkan senarai pelajar...</p>
+            </div>
+        }
+        else if (_items.Count == 0)
+        {
+            <div class="cms-empty-state">
+                <p class="mb-0">Tiada rekod pelajar dijumpai.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover cms-table mb-0">
+                    <thead>
+                        <tr>
+                            <th>No. Matrik</th>
+                            <th>Nama &amp; Emel</th>
+                            <th>Tarikh Lahir</th>
+                            <th>Status Akaun</th>
+                            <th>Didaftarkan (MYT)</th>
+                            <th class="text-end">Tindakan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (AdminPelajarResponseDto student in _items)
+                        {
+                            bool isBusy = _updatingStudentId == student.Id;
+                            <tr>
+                                <td class="cms-mono fw-semibold text-nowrap">@student.NoMatrik</td>
+                                <td>
+                                    <div class="fw-semibold">@student.Nama</div>
+                                    <div class="small text-muted">@student.Email</div>
+                                </td>
+                                <td class="text-nowrap">@student.DateOfBirth.ToString("dd/MM/yyyy")</td>
+                                <td>
+                                    @if (student.IsActive)
+                                    {
+                                        <span class="cms-badge cms-badge-selesai">Aktif</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="cms-badge cms-badge-ditolak">Tidak Aktif</span>
+                                    }
+                                </td>
+                                <td class="text-nowrap small text-muted">@FormatMalaysiaTime(student.CreatedAtUtc)</td>
+                                <td class="text-end text-nowrap">
+                                    @if (student.IsActive)
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-danger"
+                                                disabled="@isBusy"
+                                                @onclick="() => ToggleStudentStatusAsync(student, false)">
+                                            @(isBusy ? "Memproses..." : "Nyahaktifkan")
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-success"
+                                                disabled="@isBusy"
+                                                @onclick="() => ToggleStudentStatusAsync(student, true)">
+                                            @(isBusy ? "Memproses..." : "Aktifkan")
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3 border-top bg-light">
+                @if (_useCursorMode)
+                {
+                    <div class="small text-muted">
+                        Memaparkan <strong>@_items.Count</strong> pelajar (Mod Keyset Cursor).
+                    </div>
+                    @if (_hasMore && !string.IsNullOrWhiteSpace(_nextCursor))
+                    {
+                        <button type="button" class="btn btn-sm btn-primary" @onclick="LoadMoreCursorAsync" disabled="@_isLoading">
+                            @(_isLoading ? "Memuatkan..." : "Muat Lagi")
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="small text-muted">Tiada rekod tambahan.</span>
+                    }
+                }
+                else
+                {
+                    int totalPages = Math.Max(1, (int)Math.Ceiling(_totalCount / (double)PageSize));
+                    <div class="small text-muted">
+                        Halaman <strong>@_currentPage</strong> / <strong>@totalPages</strong> (Jumlah: <strong>@_totalCount</strong> pelajar)
+                    </div>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-secondary" disabled="@(_currentPage <= 1 || _isLoading)" @onclick="PreviousPageAsync">
+                            &laquo; Sebelumnya
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" disabled="@(_currentPage >= totalPages || _isLoading)" @onclick="NextPageAsync">
+                            Seterusnya &raquo;
+                        </button>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</AuthGuard>
+
+@code {
+    private const int PageSize = 15;
+
+    private readonly List<AdminPelajarResponseDto> _items = [];
+    private bool _useCursorMode = true;
+    private string? _nextCursor;
+    private bool _hasMore;
+    private int _currentPage = 1;
+    private int _totalCount;
+    private bool _isLoading;
+    private Guid? _updatingStudentId;
+    private string? _errorMessage;
+    private string? _successMessage;
+    private IReadOnlyDictionary<string, string[]>? _fieldErrors;
+    private int? _retryAfterSeconds;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _items.Clear();
+        _nextCursor = null;
+        _hasMore = false;
+        _currentPage = 1;
+        _totalCount = 0;
+
+        if (_useCursorMode)
+        {
+            await LoadCursorPageAsync(append: false);
+        }
+        else
+        {
+            await LoadOffsetPageAsync(1);
+        }
+    }
+
+    private async Task LoadMoreCursorAsync()
+    {
+        if (!_hasMore || string.IsNullOrWhiteSpace(_nextCursor))
+        {
+            return;
+        }
+
+        await LoadCursorPageAsync(append: true);
+    }
+
+    private async Task LoadCursorPageAsync(bool append)
+    {
+        _isLoading = true;
+        _errorMessage = null;
+        _fieldErrors = null;
+        _retryAfterSeconds = null;
+
+        try
+        {
+            ApiResult<CursorPagedResponseDto<AdminPelajarResponseDto>> result =
+                await AdminApiClient.GetStudentsCursorAsync(append ? _nextCursor : null, PageSize);
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Gagal memuatkan senarai pelajar.";
+                _retryAfterSeconds = result.RetryAfterSeconds;
+                return;
+            }
+
+            if (!append)
+            {
+                _items.Clear();
+            }
+
+            _items.AddRange(result.Value.Items);
+            _nextCursor = result.Value.NextCursor;
+            _hasMore = result.Value.HasMore;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadOffsetPageAsync(int page)
+    {
+        _isLoading = true;
+        _errorMessage = null;
+        _fieldErrors = null;
+        _retryAfterSeconds = null;
+
+        try
+        {
+            ApiResult<PagedResponseDto<AdminPelajarResponseDto>> result =
+                await AdminApiClient.GetStudentsPagedAsync(page, PageSize);
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Gagal memuatkan senarai pelajar.";
+                _retryAfterSeconds = result.RetryAfterSeconds;
+                return;
+            }
+
+            _items.Clear();
+            _items.AddRange(result.Value.Items);
+            _currentPage = result.Value.Page;
+            _totalCount = result.Value.TotalCount;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task ToggleStudentStatusAsync(AdminPelajarResponseDto student, bool targetIsActive)
+    {
+        _errorMessage = null;
+        _successMessage = null;
+        _fieldErrors = null;
+        _retryAfterSeconds = null;
+        _updatingStudentId = student.Id;
+
+        try
+        {
+            UpdatePelajarStatusRequestDto request = new(targetIsActive, student.RowVersion);
+            ApiResult<AdminPelajarResponseDto> result =
+                await AdminApiClient.UpdateStudentStatusAsync(student.Id, request);
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Gagal mengemas kini status pelajar.";
+                _fieldErrors = result.FieldErrors;
+                _retryAfterSeconds = result.RetryAfterSeconds;
+
+                if (result.IsConflict)
+                {
+                    await ReloadAsync();
+                }
+
+                return;
+            }
+
+            int index = _items.FindIndex(item => item.Id == student.Id);
+            if (index >= 0)
+            {
+                _items[index] = result.Value;
+            }
+
+            string label = result.Value.IsActive ? "diaktifkan" : "dinyahaktifkan";
+            _successMessage = $"Akaun pelajar {result.Value.NoMatrik} berjaya {label}.";
+        }
+        finally
+        {
+            _updatingStudentId = null;
+        }
+    }
+
+    private async Task OnModeChangedAsync(ChangeEventArgs e)
+    {
+        _useCursorMode = bool.TryParse(e.Value?.ToString(), out bool parsed) && parsed;
+        await ReloadAsync();
+    }
+
+    private Task PreviousPageAsync() => LoadOffsetPageAsync(Math.Max(1, _currentPage - 1));
+    private Task NextPageAsync() => LoadOffsetPageAsync(_currentPage + 1);
+
+    private static string FormatMalaysiaTime(DateTime utcDateTime)
+    {
+        DateTimeOffset myt = new DateTimeOffset(DateTime.SpecifyKind(utcDateTime, DateTimeKind.Utc))
+            .ToOffset(TimeSpan.FromHours(8));
+        return myt.ToString("dd/MM/yyyy HH:mm");
+    }
+}
+

@@ -1,0 +1,85 @@
+@inject IAuthStateService AuthState
+@inject NavigationManager Navigation
+@implements IDisposable
+
+@if (!AuthState.IsInitialized)
+{
+    <div class="cms-card text-center py-5">
+        <div class="spinner-border text-primary" role="status" aria-hidden="true"></div>
+        <p class="mt-3 mb-0 text-muted">Menyemak sesi pengesahan...</p>
+    </div>
+}
+else if (!AuthState.IsAuthenticated)
+{
+    <div class="cms-card text-center py-4">
+        <p class="mb-2 text-muted">Mengalihkan ke halaman log masuk...</p>
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(RequiredRole) &&
+         !string.Equals(AuthState.CurrentSession?.Role, RequiredRole, StringComparison.Ordinal))
+{
+    <div class="cms-card border-danger-subtle">
+        <h2 class="h4 text-danger">Akses Ditolak</h2>
+        <p class="text-muted mb-3">
+            Akaun anda (<strong>@AuthState.CurrentSession?.Role</strong>) tidak mempunyai kebenaran untuk membuka halaman ini.
+        </p>
+        <a class="btn btn-primary" href="@FallbackHomeUrl">Kembali ke Halaman Utama</a>
+    </div>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string RequiredRole { get; set; } = string.Empty;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private string LoginUrl => string.Equals(RequiredRole, UserSession.RoleAdmin, StringComparison.Ordinal)
+        ? "/admin/login"
+        : "/student/login";
+
+    private string FallbackHomeUrl => AuthState.IsAdmin
+        ? "/admin/aduan"
+        : AuthState.IsPelajar
+            ? "/student/aduan"
+            : "/";
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthState.StateChanged += HandleAuthStateChanged;
+        await AuthState.InitializeAsync();
+        RedirectIfUnauthenticated();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (AuthState.IsInitialized)
+        {
+            RedirectIfUnauthenticated();
+        }
+    }
+
+    private void HandleAuthStateChanged()
+    {
+        RedirectIfUnauthenticated();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void RedirectIfUnauthenticated()
+    {
+        if (!AuthState.IsAuthenticated)
+        {
+            Navigation.NavigateTo(LoginUrl, replace: true);
+        }
+    }
+
+    public void Dispose()
+    {
+        AuthState.StateChanged -= HandleAuthStateChanged;
+    }
+}
+

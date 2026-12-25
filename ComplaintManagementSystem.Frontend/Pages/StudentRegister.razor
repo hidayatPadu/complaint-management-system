@@ -1,0 +1,181 @@
+@page "/student/register"
+@inject IAuthApiClient AuthApiClient
+@inject IAuthStateService AuthState
+@inject NavigationManager Navigation
+
+<PageTitle>Daftar Akaun Pelajar — Sistem Pengurusan Aduan Pelajar</PageTitle>
+
+<div class="cms-auth-wrapper" style="max-width: 600px;">
+    <div class="cms-card cms-card-elevated">
+        <h1 class="h3 mb-1">Daftar Akaun Pelajar</h1>
+        <p class="cms-page-subtitle mb-4">Cipta akaun baharu untuk menghantar dan memantau aduan anda.</p>
+
+        <ApiAlert Message="@_errorMessage" FieldErrors="@_fieldErrors" RetryAfterSeconds="@_retryAfterSeconds" />
+
+        <EditForm Model="_form" OnValidSubmit="HandleSubmitAsync" FormName="student-register-form">
+            <div class="row g-3">
+                <div class="col-12 col-sm-6">
+                    <label class="form-label fw-semibold" for="reg-nomatrik">No. Matrik</label>
+                    <input id="reg-nomatrik"
+                           class="form-control"
+                           @bind="_form.NoMatrik"
+                           maxlength="32"
+                           placeholder="Contoh: S20260001"
+                           required />
+                </div>
+
+                <div class="col-12 col-sm-6">
+                    <label class="form-label fw-semibold" for="reg-dob">Tarikh Lahir</label>
+                    <InputDate id="reg-dob" class="form-control" @bind-Value="_form.DateOfBirth" />
+                    <div class="form-text">Umur dibenarkan: 15 hingga 100 tahun.</div>
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="reg-nama">Nama Penuh</label>
+                    <input id="reg-nama"
+                           class="form-control"
+                           @bind="_form.Nama"
+                           maxlength="150"
+                           placeholder="Nama penuh mengikut rekod pelajar"
+                           required />
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="reg-email">Emel</label>
+                    <input id="reg-email"
+                           type="email"
+                           class="form-control"
+                           @bind="_form.Email"
+                           maxlength="256"
+                           autocomplete="email"
+                           placeholder="pelajar@universiti.edu.my"
+                           required />
+                </div>
+
+                <div class="col-12 col-sm-6">
+                    <label class="form-label fw-semibold" for="reg-password">Kata Laluan</label>
+                    <input id="reg-password"
+                           type="password"
+                           class="form-control"
+                           @bind="_form.Password"
+                           maxlength="128"
+                           autocomplete="new-password"
+                           required />
+                </div>
+
+                <div class="col-12 col-sm-6">
+                    <label class="form-label fw-semibold" for="reg-confirm">Sahkan Kata Laluan</label>
+                    <input id="reg-confirm"
+                           type="password"
+                           class="form-control"
+                           @bind="_form.ConfirmPassword"
+                           maxlength="128"
+                           autocomplete="new-password"
+                           required />
+                </div>
+            </div>
+
+            <div class="form-text mt-2 mb-4">
+                Kata laluan mesti sekurang-kurangnya 8 aksara dengan huruf besar, huruf kecil, nombor, dan simbol.
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 py-2" disabled="@_isSubmitting">
+                @(_isSubmitting ? "Sedang mendaftar..." : "Daftar & Log Masuk")
+            </button>
+        </EditForm>
+
+        <hr class="my-4" />
+        <div class="text-center small text-muted">
+            Sudah mempunyai akaun pelajar?
+            <a href="/student/login" class="fw-semibold">Log masuk di sini</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    private readonly StudentRegisterFormModel _form = new();
+    private bool _isSubmitting;
+    private string? _errorMessage;
+    private IReadOnlyDictionary<string, string[]>? _fieldErrors;
+    private int? _retryAfterSeconds;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        if (AuthState.IsPelajar)
+        {
+            Navigation.NavigateTo("/student/aduan", replace: true);
+        }
+        else if (AuthState.IsAdmin)
+        {
+            Navigation.NavigateTo("/admin/aduan", replace: true);
+        }
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        _errorMessage = null;
+        _fieldErrors = null;
+        _retryAfterSeconds = null;
+
+        DateOnly todayMalaysia = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).DateTime);
+        string? clientError =
+            InputValidationHelper.ValidateNoMatrik(_form.NoMatrik) ??
+            InputValidationHelper.ValidateNama(_form.Nama) ??
+            InputValidationHelper.ValidateEmail(_form.Email) ??
+            InputValidationHelper.ValidateDateOfBirth(_form.DateOfBirth, todayMalaysia) ??
+            InputValidationHelper.ValidateStrongPassword(_form.Password);
+
+        if (clientError is not null)
+        {
+            _errorMessage = clientError;
+            return;
+        }
+
+        if (!string.Equals(_form.Password, _form.ConfirmPassword, StringComparison.Ordinal))
+        {
+            _errorMessage = "Pengesahan kata laluan tidak sepadan.";
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            RegisterRequestDto request = new(
+                NoMatrik: _form.NoMatrik!.Trim(),
+                Email: _form.Email!.Trim(),
+                Nama: _form.Nama!.Trim(),
+                DateOfBirth: _form.DateOfBirth!.Value,
+                Password: _form.Password!);
+
+            ApiResult<AuthTokenResponseDto<PelajarProfileDto>> result =
+                await AuthApiClient.RegisterStudentAsync(request);
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Pendaftaran gagal.";
+                _fieldErrors = result.FieldErrors;
+                _retryAfterSeconds = result.RetryAfterSeconds;
+                return;
+            }
+
+            await AuthState.SignInStudentAsync(result.Value);
+            Navigation.NavigateTo("/student/aduan", replace: true);
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private sealed class StudentRegisterFormModel
+    {
+        public string? NoMatrik { get; set; }
+        public string? Email { get; set; }
+        public string? Nama { get; set; }
+        public DateOnly? DateOfBirth { get; set; } = new DateOnly(2004, 1, 1);
+        public string? Password { get; set; }
+        public string? ConfirmPassword { get; set; }
+    }
+}
+

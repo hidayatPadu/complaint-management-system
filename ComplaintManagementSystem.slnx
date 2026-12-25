@@ -1,4 +1,6 @@
 <Solution>
   <Project Path="ComplaintManagementSystem.Backend/ComplaintManagementSystem.Backend.csproj" />
   <Project Path="ComplaintManagementSystem.Frontend/ComplaintManagementSystem.Frontend.csproj" />
+  <Project Path="ComplaintManagementSystem.UnitTests/ComplaintManagementSystem.UnitTests.csproj" />
+  <Project Path="ComplaintManagementSystem.IntegrationTests/ComplaintManagementSystem.IntegrationTests.csproj" />
 </Solution>

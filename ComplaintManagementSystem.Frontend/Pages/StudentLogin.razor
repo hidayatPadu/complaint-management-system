@@ -1,0 +1,116 @@
+@page "/student/login"
+@inject IAuthApiClient AuthApiClient
+@inject IAuthStateService AuthState
+@inject NavigationManager Navigation
+
+<PageTitle>Log Masuk Pelajar — Sistem Pengurusan Aduan Pelajar</PageTitle>
+
+<div class="cms-auth-wrapper">
+    <div class="cms-card cms-card-elevated">
+        <h1 class="h3 mb-1">Log Masuk Pelajar</h1>
+        <p class="cms-page-subtitle mb-4">Gunakan No. Matrik atau emel berdaftar anda.</p>
+
+        @if (AuthState.SessionExpiredNotice)
+        {
+            <ApiAlert Message="Sesi anda telah tamat tempoh atau dinyahaktifkan. Sila log masuk semula." Variant="warning" Title="Sesi Tamat" />
+        }
+
+        <ApiAlert Message="@_errorMessage" RetryAfterSeconds="@_retryAfterSeconds" />
+
+        <EditForm Model="_form" OnValidSubmit="HandleSubmitAsync" FormName="student-login-form">
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="student-identifier">No. Matrik atau Emel</label>
+                <input id="student-identifier"
+                       class="form-control"
+                       @bind="_form.Identifier"
+                       autocomplete="username"
+                       maxlength="256"
+                       placeholder="Contoh: S20260001 atau pelajar@universiti.edu.my"
+                       required />
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-semibold" for="student-password">Kata Laluan</label>
+                <input id="student-password"
+                       type="password"
+                       class="form-control"
+                       @bind="_form.Password"
+                       autocomplete="current-password"
+                       maxlength="128"
+                       required />
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 py-2" disabled="@_isSubmitting">
+                @(_isSubmitting ? "Sedang mengesahkan..." : "Log Masuk")
+            </button>
+        </EditForm>
+
+        <hr class="my-4" />
+        <div class="text-center small text-muted">
+            Belum mempunyai akaun pelajar?
+            <a href="/student/register" class="fw-semibold">Daftar sekarang</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    private readonly StudentLoginFormModel _form = new();
+    private bool _isSubmitting;
+    private string? _errorMessage;
+    private int? _retryAfterSeconds;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        if (AuthState.IsPelajar)
+        {
+            Navigation.NavigateTo("/student/aduan", replace: true);
+        }
+        else if (AuthState.IsAdmin)
+        {
+            Navigation.NavigateTo("/admin/aduan", replace: true);
+        }
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        _errorMessage = null;
+        _retryAfterSeconds = null;
+
+        string identifier = _form.Identifier?.Trim() ?? string.Empty;
+        string password = _form.Password ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(password))
+        {
+            _errorMessage = "Sila isi No. Matrik/Emel dan kata laluan.";
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            ApiResult<AuthTokenResponseDto<PelajarProfileDto>> result =
+                await AuthApiClient.LoginStudentAsync(new LoginRequestDto(identifier, password));
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.ErrorMessage ?? "Log masuk gagal.";
+                _retryAfterSeconds = result.RetryAfterSeconds;
+                return;
+            }
+
+            await AuthState.SignInStudentAsync(result.Value);
+            Navigation.NavigateTo("/student/aduan", replace: true);
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private sealed class StudentLoginFormModel
+    {
+        public string? Identifier { get; set; }
+        public string? Password { get; set; }
+    }
+}
+

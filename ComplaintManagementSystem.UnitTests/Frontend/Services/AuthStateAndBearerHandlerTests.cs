@@ -137,6 +137,43 @@ public sealed class AuthStateAndBearerHandlerTests
         Assert.Null(storage.Session);
     }
 
+    [Fact]
+    public async Task BearerTokenHandler_MidSessionTokenExpires_SignsOutAndOmitsExpiredBearerHeader()
+    {
+        MutableTimeProvider clock = new(new DateTimeOffset(2026, 12, 26, 15, 0, 0, TimeSpan.Zero));
+        InMemoryTokenStorage storage = new();
+        AuthStateService authState = new(storage, clock);
+
+        await authState.SignInStudentAsync(new AuthTokenResponseDto<PelajarProfileDto>(
+            "jwt-will-expire",
+            clock.GetUtcNow().UtcDateTime.AddHours(1),
+            new PelajarProfileDto(Guid.NewGuid(), "S20260001", "siti@edu.my", "Siti")));
+
+        Assert.True(authState.IsAuthenticated);
+
+        // Gerakkan masa 61 minit ke hadapan (token luput di tengah sesi).
+        clock.Advance(TimeSpan.FromMinutes(61));
+
+        string? capturedAuthHeader = null;
+        BearerTokenHandler handler = new(authState, clock)
+        {
+            InnerHandler = new StubHttpMessageHandler(req =>
+            {
+                capturedAuthHeader = req.Headers.Authorization?.ToString();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            })
+        };
+
+        using HttpClient client = new(handler) { BaseAddress = new Uri("https://localhost:7007/") };
+        using HttpResponseMessage response = await client.GetAsync("api/student/aduan/cursor");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Null(capturedAuthHeader);
+        Assert.False(authState.IsAuthenticated);
+        Assert.True(authState.SessionExpiredNotice);
+        Assert.Null(storage.Session);
+    }
+
     private sealed class InMemoryTokenStorage : ITokenStorage
     {
         public UserSession? Session { get; private set; }
@@ -148,6 +185,13 @@ public sealed class AuthStateAndBearerHandlerTests
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan delta) => _now = _now.Add(delta);
     }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> handler)

@@ -36,19 +36,28 @@
 
         <div class="mb-4">
             <label class="form-label fw-semibold" for="aduan-image">Gambar Bukti (Pilihan)</label>
-            <InputFile id="aduan-image"
+            <InputFile @key="_inputFileKey"
+                       id="aduan-image"
                        class="form-control"
                        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                        OnChange="OnImageSelectedAsync"
-                       disabled="@_isSubmitting" />
+                       disabled="@(_isSubmitting || _isReadingImage)" />
             <div class="form-text">Format dibenarkan: JPEG, PNG, atau WebP. Saiz maksimum: 5 MB.</div>
+
+            @if (_isReadingImage)
+            {
+                <div class="d-flex align-items-center gap-2 small text-muted mt-2">
+                    <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
+                    <span>Sedang membaca fail gambar...</span>
+                </div>
+            }
 
             @if (!string.IsNullOrWhiteSpace(_imageError))
             {
                 <div class="validation-message">@_imageError</div>
             }
 
-            @if (_imageBytes is not null && !string.IsNullOrWhiteSpace(_previewObjectUrl))
+            @if (_imageBytes is not null)
             {
                 <div class="mt-3 p-3 border rounded-3 bg-light">
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
@@ -60,7 +69,10 @@
                             Buang Gambar
                         </button>
                     </div>
-                    <img src="@_previewObjectUrl" alt="Pratonton gambar bukti" class="cms-image-preview" />
+                    @if (!string.IsNullOrWhiteSpace(_previewObjectUrl))
+                    {
+                        <img src="@_previewObjectUrl" alt="Pratonton gambar bukti" class="cms-image-preview" />
+                    }
                 </div>
             }
         </div>
@@ -71,8 +83,8 @@
             </div>
             <div class="d-flex gap-2">
                 <a class="btn btn-outline-secondary" href="/student/aduan">Batal</a>
-                <button type="button" class="btn btn-primary px-4" @onclick="SubmitAsync" disabled="@_isSubmitting">
-                    @(_isSubmitting ? "Sedang menghantar..." : "Hantar Aduan")
+                <button type="button" class="btn btn-primary px-4" @onclick="SubmitAsync" disabled="@(_isSubmitting || _isReadingImage)">
+                    @(_isSubmitting ? "Sedang menghantar..." : _isReadingImage ? "Membaca gambar..." : "Hantar Aduan")
                 </button>
             </div>
         </div>
@@ -87,6 +99,9 @@
     private string? _previewObjectUrl;
     private string? _imageError;
     private string _idempotencyKey = GenerateIdempotencyKey();
+    private int _inputFileKey;
+    private int _imageReadVersion;
+    private bool _isReadingImage;
     private bool _isSubmitting;
     private string? _errorMessage;
     private IReadOnlyDictionary<string, string[]>? _fieldErrors;
@@ -134,6 +149,9 @@
             return;
         }
 
+        int readVersion = ++_imageReadVersion;
+        _isReadingImage = true;
+
         try
         {
             await using Stream stream = file.OpenReadStream(maxAllowedSize: InputValidationHelper.MaxImageBytes);
@@ -151,6 +169,11 @@
                 }
 
                 totalRead += bytesRead;
+            }
+
+            if (_imageReadVersion != readVersion)
+            {
+                return;
             }
 
             // Kes jarang: fail membesar selepas dipilih; hanya guna MemoryStream apabila benar-benar melebihi saiz asal.
@@ -181,6 +204,11 @@
                 }
             }
 
+            if (_imageReadVersion != readVersion)
+            {
+                return;
+            }
+
             if (totalRead <= 0)
             {
                 _imageError = "Fail gambar tidak boleh kosong.";
@@ -193,22 +221,44 @@
                 Array.Resize(ref imageBytes, totalRead);
             }
 
+            string contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
+            string previewUrl = await ImageBlobInterop.CreateObjectUrlAsync(imageBytes, contentType);
+
+            if (_imageReadVersion != readVersion)
+            {
+                await ImageBlobInterop.RevokeObjectUrlAsync(previewUrl);
+                return;
+            }
+
             await RevokePreviewAsync();
             _imageBytes = imageBytes;
             _imageFileName = file.Name;
-            _imageContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
-            _previewObjectUrl = await ImageBlobInterop.CreateObjectUrlAsync(_imageBytes, _imageContentType);
+            _imageContentType = contentType;
+            _previewObjectUrl = previewUrl;
             _idempotencyKey = GenerateIdempotencyKey();
         }
         catch (IOException)
         {
-            _imageError = $"Saiz fail melebihi had maksimum {InputValidationHelper.FormatFileSize(InputValidationHelper.MaxImageBytes)}.";
-            await RemoveImageAsync();
+            if (_imageReadVersion == readVersion)
+            {
+                _imageError = $"Saiz fail melebihi had maksimum {InputValidationHelper.FormatFileSize(InputValidationHelper.MaxImageBytes)}.";
+                await RemoveImageAsync();
+            }
+        }
+        finally
+        {
+            if (_imageReadVersion == readVersion)
+            {
+                _isReadingImage = false;
+            }
         }
     }
 
     private async Task RemoveImageAsync()
     {
+        _imageReadVersion++;
+        _inputFileKey++;
+        _isReadingImage = false;
         await RevokePreviewAsync();
         _imageBytes = null;
         _imageFileName = null;
@@ -218,6 +268,11 @@
 
     private async Task SubmitAsync()
     {
+        if (_isSubmitting || _isReadingImage)
+        {
+            return;
+        }
+
         _errorMessage = null;
         _fieldErrors = null;
         _retryAfterSeconds = null;
@@ -277,6 +332,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _imageReadVersion++;
         await RevokePreviewAsync();
     }
 }

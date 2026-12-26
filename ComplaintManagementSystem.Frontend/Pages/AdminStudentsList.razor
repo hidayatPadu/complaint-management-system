@@ -1,6 +1,7 @@
 @page "/admin/students"
 @inject IAdminApiClient AdminApiClient
 @inject IAuthStateService AuthState
+@implements IDisposable
 
 <PageTitle>Pengurusan Pelajar (Admin) — Sistem Pengurusan Aduan Pelajar</PageTitle>
 
@@ -165,6 +166,8 @@
     private string? _successMessage;
     private IReadOnlyDictionary<string, string[]>? _fieldErrors;
     private int? _retryAfterSeconds;
+    private int _loadVersion;
+    private CancellationTokenSource? _loadCts;
 
     protected override async Task OnInitializedAsync()
     {
@@ -197,7 +200,7 @@
 
     private async Task LoadMoreCursorAsync()
     {
-        if (!_hasMore || string.IsNullOrWhiteSpace(_nextCursor))
+        if (_isLoading || !_hasMore || string.IsNullOrWhiteSpace(_nextCursor))
         {
             return;
         }
@@ -207,6 +210,7 @@
 
     private async Task LoadCursorPageAsync(bool append)
     {
+        CancellationToken token = BeginLoad(out int loadVersion);
         _isLoading = true;
         _errorMessage = null;
         _fieldErrors = null;
@@ -215,7 +219,12 @@
         try
         {
             ApiResult<CursorPagedResponseDto<AdminPelajarResponseDto>> result =
-                await AdminApiClient.GetStudentsCursorAsync(append ? _nextCursor : null, PageSize);
+                await AdminApiClient.GetStudentsCursorAsync(append ? _nextCursor : null, PageSize, token);
+
+            if (loadVersion != _loadVersion || token.IsCancellationRequested)
+            {
+                return;
+            }
 
             if (!result.IsSuccess || result.Value is null)
             {
@@ -233,14 +242,22 @@
             _nextCursor = result.Value.NextCursor;
             _hasMore = result.Value.HasMore;
         }
+        catch (OperationCanceledException)
+        {
+            // Permintaan lama dibatalkan kerana mod telah berubah atau halaman ditutup.
+        }
         finally
         {
-            _isLoading = false;
+            if (loadVersion == _loadVersion)
+            {
+                _isLoading = false;
+            }
         }
     }
 
     private async Task LoadOffsetPageAsync(int page)
     {
+        CancellationToken token = BeginLoad(out int loadVersion);
         _isLoading = true;
         _errorMessage = null;
         _fieldErrors = null;
@@ -249,7 +266,12 @@
         try
         {
             ApiResult<PagedResponseDto<AdminPelajarResponseDto>> result =
-                await AdminApiClient.GetStudentsPagedAsync(page, PageSize);
+                await AdminApiClient.GetStudentsPagedAsync(page, PageSize, token);
+
+            if (loadVersion != _loadVersion || token.IsCancellationRequested)
+            {
+                return;
+            }
 
             if (!result.IsSuccess || result.Value is null)
             {
@@ -263,9 +285,40 @@
             _currentPage = result.Value.Page;
             _totalCount = result.Value.TotalCount;
         }
+        catch (OperationCanceledException)
+        {
+            // Permintaan lama dibatalkan kerana mod telah berubah atau halaman ditutup.
+        }
         finally
         {
-            _isLoading = false;
+            if (loadVersion == _loadVersion)
+            {
+                _isLoading = false;
+            }
+        }
+    }
+
+    private CancellationToken BeginLoad(out int loadVersion)
+    {
+        if (_loadCts is not null)
+        {
+            _loadCts.Cancel();
+            _loadCts.Dispose();
+        }
+
+        _loadCts = new CancellationTokenSource();
+        loadVersion = ++_loadVersion;
+        return _loadCts.Token;
+    }
+
+    public void Dispose()
+    {
+        _loadVersion++;
+        if (_loadCts is not null)
+        {
+            _loadCts.Cancel();
+            _loadCts.Dispose();
+            _loadCts = null;
         }
     }
 

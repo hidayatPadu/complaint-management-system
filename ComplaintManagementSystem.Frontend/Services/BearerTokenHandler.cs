@@ -30,10 +30,17 @@ public sealed class BearerTokenHandler : DelegatingHandler
         if (request.Headers.Authorization is null)
         {
             UserSession? session = _authStateService.CurrentSession;
-            if (session is not null && !session.IsExpired(_timeProvider.GetUtcNow().UtcDateTime))
+            if (session is not null)
             {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
-                attachedBearer = true;
+                if (!session.IsExpired(_timeProvider.GetUtcNow().UtcDateTime))
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+                    attachedBearer = true;
+                }
+                else
+                {
+                    await _authStateService.SignOutAsync(sessionExpired: true);
+                }
             }
         }
 

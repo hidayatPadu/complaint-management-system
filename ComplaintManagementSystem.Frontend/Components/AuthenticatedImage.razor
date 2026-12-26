@@ -100,6 +100,12 @@ else if (!string.IsNullOrWhiteSpace(_objectUrl))
                 return;
             }
 
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                _errorMessage = "Gagal memaparkan gambar dalam pelayar. Sila cuba semula.";
+                return;
+            }
+
             _objectUrl = url;
             _contentType = result.Value.ContentType;
         }
@@ -109,7 +115,10 @@ else if (!string.IsNullOrWhiteSpace(_objectUrl))
         }
         finally
         {
-            _isLoading = false;
+            if (!_disposed && !token.IsCancellationRequested)
+            {
+                _isLoading = false;
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 @page "/student/aduan/{IdRujukan}"
 @inject IStudentAduanApiClient StudentApiClient
+@inject IAuthStateService AuthState
 
 <PageTitle>Butiran Aduan @IdRujukan — Sistem Pengurusan Aduan Pelajar</PageTitle>
 
@@ -84,6 +85,12 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        await AuthState.InitializeAsync();
+        if (!AuthState.IsPelajar)
+        {
+            return;
+        }
+
         await LoadAsync();
     }
 

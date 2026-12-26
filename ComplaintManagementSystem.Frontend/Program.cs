@@ -39,4 +39,7 @@ builder.Services.AddScoped<IAuthApiClient, AuthApiClient>();
 builder.Services.AddScoped<IStudentAduanApiClient, StudentAduanApiClient>();
 builder.Services.AddScoped<IAdminApiClient, AdminApiClient>();
 
-await builder.Build().RunAsync();
+WebAssemblyHost host = builder.Build();
+IAuthStateService authStateService = host.Services.GetRequiredService<IAuthStateService>();
+await authStateService.InitializeAsync();
+await host.RunAsync();

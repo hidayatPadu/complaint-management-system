@@ -63,6 +63,80 @@ public sealed class AuthStateAndBearerHandlerTests
         Assert.True(authState.SessionExpiredNotice);
     }
 
+    [Fact]
+    public async Task BearerTokenHandler_ColdStartUninitialized_InitializesAndAttachesStoredToken()
+    {
+        DateTimeOffset now = new(2026, 12, 26, 3, 0, 0, TimeSpan.Zero);
+        InMemoryTokenStorage storage = new();
+        await storage.SetAsync(new UserSession(
+            AccessToken: "jwt-stored-student",
+            ExpiresAtUtc: now.UtcDateTime.AddHours(1),
+            Role: UserSession.RolePelajar,
+            UserId: Guid.NewGuid(),
+            Nama: "Siti",
+            Email: "siti@edu.my",
+            NoMatrik: "S20260001"));
+
+        // Sengaja cipta AuthStateService baharu tanpa memanggil InitializeAsync() (simulasi refresh F5).
+        AuthStateService authState = new(storage, new FixedTimeProvider(now));
+        Assert.False(authState.IsInitialized);
+
+        string? capturedAuthHeader = null;
+        BearerTokenHandler handler = new(authState, new FixedTimeProvider(now))
+        {
+            InnerHandler = new StubHttpMessageHandler(req =>
+            {
+                capturedAuthHeader = req.Headers.Authorization?.ToString();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            })
+        };
+
+        using HttpClient client = new(handler) { BaseAddress = new Uri("https://localhost:7007/") };
+        using HttpResponseMessage response = await client.GetAsync("api/student/aduan/cursor");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(authState.IsInitialized);
+        Assert.True(authState.IsPelajar);
+        Assert.Equal("Bearer jwt-stored-student", capturedAuthHeader);
+    }
+
+    [Fact]
+    public async Task BearerTokenHandler_ColdStartExpiredStoredToken_ClearsSessionAndOmitsBearerHeader()
+    {
+        DateTimeOffset now = new(2026, 12, 26, 3, 0, 0, TimeSpan.Zero);
+        InMemoryTokenStorage storage = new();
+        await storage.SetAsync(new UserSession(
+            AccessToken: "jwt-expired",
+            ExpiresAtUtc: now.UtcDateTime.AddMinutes(-5),
+            Role: UserSession.RolePelajar,
+            UserId: Guid.NewGuid(),
+            Nama: "Siti",
+            Email: "siti@edu.my",
+            NoMatrik: "S20260001"));
+
+        AuthStateService authState = new(storage, new FixedTimeProvider(now));
+
+        string? capturedAuthHeader = null;
+        BearerTokenHandler handler = new(authState, new FixedTimeProvider(now))
+        {
+            InnerHandler = new StubHttpMessageHandler(req =>
+            {
+                capturedAuthHeader = req.Headers.Authorization?.ToString();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            })
+        };
+
+        using HttpClient client = new(handler) { BaseAddress = new Uri("https://localhost:7007/") };
+        using HttpResponseMessage response = await client.GetAsync("api/student/aduan/cursor");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.True(authState.IsInitialized);
+        Assert.False(authState.IsAuthenticated);
+        Assert.True(authState.SessionExpiredNotice);
+        Assert.Null(capturedAuthHeader);
+        Assert.Null(storage.Session);
+    }
+
     private sealed class InMemoryTokenStorage : ITokenStorage
     {
         public UserSession? Session { get; private set; }

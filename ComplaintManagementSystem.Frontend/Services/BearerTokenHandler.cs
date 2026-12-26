@@ -20,6 +20,11 @@ public sealed class BearerTokenHandler : DelegatingHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        if (!_authStateService.IsInitialized)
+        {
+            await _authStateService.InitializeAsync();
+        }
+
         bool attachedBearer = false;
 
         if (request.Headers.Authorization is null)

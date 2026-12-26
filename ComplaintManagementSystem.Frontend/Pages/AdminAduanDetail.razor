@@ -1,5 +1,6 @@
 @page "/admin/aduan/{IdRujukan}"
 @inject IAdminApiClient AdminApiClient
+@inject IAuthStateService AuthState
 
 <PageTitle>Urus Aduan @IdRujukan — Sistem Pengurusan Aduan Pelajar</PageTitle>
 
@@ -167,6 +168,12 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        await AuthState.InitializeAsync();
+        if (!AuthState.IsAdmin)
+        {
+            return;
+        }
+
         await LoadAsync();
     }
 

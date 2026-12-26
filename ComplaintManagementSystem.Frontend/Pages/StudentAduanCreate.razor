@@ -137,11 +137,64 @@
         try
         {
             await using Stream stream = file.OpenReadStream(maxAllowedSize: InputValidationHelper.MaxImageBytes);
-            using MemoryStream buffer = new((int)Math.Min(file.Size, InputValidationHelper.MaxImageBytes));
-            await stream.CopyToAsync(buffer);
+
+            int expectedSize = (int)file.Size;
+            byte[] imageBytes = new byte[expectedSize];
+            int totalRead = 0;
+
+            while (totalRead < imageBytes.Length)
+            {
+                int bytesRead = await stream.ReadAsync(imageBytes.AsMemory(totalRead));
+                if (bytesRead == 0)
+                {
+                    break;
+                }
+
+                totalRead += bytesRead;
+            }
+
+            // Kes jarang: fail membesar selepas dipilih; hanya guna MemoryStream apabila benar-benar melebihi saiz asal.
+            if (totalRead == imageBytes.Length)
+            {
+                byte[] extraProbe = new byte[1];
+                int extraRead = await stream.ReadAsync(extraProbe);
+                if (extraRead > 0)
+                {
+                    long remainingAllowed = InputValidationHelper.MaxImageBytes - totalRead - extraRead;
+                    if (remainingAllowed < 0)
+                    {
+                        throw new IOException("Saiz fail melebihi had maksimum.");
+                    }
+
+                    using MemoryStream overflowBuffer = new();
+                    overflowBuffer.Write(imageBytes, 0, totalRead);
+                    overflowBuffer.Write(extraProbe, 0, extraRead);
+                    await stream.CopyToAsync(overflowBuffer);
+
+                    if (overflowBuffer.Length > InputValidationHelper.MaxImageBytes)
+                    {
+                        throw new IOException("Saiz fail melebihi had maksimum.");
+                    }
+
+                    imageBytes = overflowBuffer.ToArray();
+                    totalRead = imageBytes.Length;
+                }
+            }
+
+            if (totalRead <= 0)
+            {
+                _imageError = "Fail gambar tidak boleh kosong.";
+                await RemoveImageAsync();
+                return;
+            }
+
+            if (totalRead < imageBytes.Length)
+            {
+                Array.Resize(ref imageBytes, totalRead);
+            }
 
             await RevokePreviewAsync();
-            _imageBytes = buffer.ToArray();
+            _imageBytes = imageBytes;
             _imageFileName = file.Name;
             _imageContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
             _previewObjectUrl = await ImageBlobInterop.CreateObjectUrlAsync(_imageBytes, _imageContentType);

@@ -1,5 +1,6 @@
 @page "/admin/students"
 @inject IAdminApiClient AdminApiClient
+@inject IAuthStateService AuthState
 
 <PageTitle>Pengurusan Pelajar (Admin) — Sistem Pengurusan Aduan Pelajar</PageTitle>
 
@@ -167,6 +168,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await AuthState.InitializeAsync();
+        if (!AuthState.IsAdmin)
+        {
+            return;
+        }
+
         await ReloadAsync();
     }
 

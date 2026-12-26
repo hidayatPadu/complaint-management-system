@@ -1,5 +1,6 @@
 @page "/student/aduan"
 @inject IStudentAduanApiClient StudentApiClient
+@inject IAuthStateService AuthState
 @inject NavigationManager Navigation
 
 <PageTitle>Senarai Aduan Saya — Sistem Pengurusan Aduan Pelajar</PageTitle>
@@ -159,6 +160,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await AuthState.InitializeAsync();
+        if (!AuthState.IsPelajar)
+        {
+            return;
+        }
+
         await ReloadAsync();
     }
 

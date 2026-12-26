@@ -1,5 +1,6 @@
 @page "/admin/aduan"
 @inject IAdminApiClient AdminApiClient
+@inject IAuthStateService AuthState
 @inject NavigationManager Navigation
 
 <PageTitle>Semua Aduan (Admin) — Sistem Pengurusan Aduan Pelajar</PageTitle>
@@ -163,6 +164,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await AuthState.InitializeAsync();
+        if (!AuthState.IsAdmin)
+        {
+            return;
+        }
+
         await ReloadAsync();
     }
 

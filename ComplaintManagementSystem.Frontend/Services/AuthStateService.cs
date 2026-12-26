@@ -101,21 +101,26 @@ public sealed class AuthStateService : IAuthStateService
 
     private async Task InitializeCoreAsync()
     {
-        UserSession? stored = await _tokenStorage.GetAsync();
-        DateTime nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
-
-        if (stored is not null && !stored.IsExpired(nowUtc))
+        try
         {
-            CurrentSession = stored;
-        }
-        else if (stored is not null)
-        {
-            await _tokenStorage.ClearAsync();
-            SessionExpiredNotice = true;
-        }
+            UserSession? stored = await _tokenStorage.GetAsync();
+            DateTime nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
 
-        IsInitialized = true;
-        NotifyStateChanged();
+            if (stored is not null && !stored.IsExpired(nowUtc))
+            {
+                CurrentSession = stored;
+            }
+            else if (stored is not null)
+            {
+                await _tokenStorage.ClearAsync();
+                SessionExpiredNotice = true;
+            }
+        }
+        finally
+        {
+            IsInitialized = true;
+            NotifyStateChanged();
+        }
     }
 
     private void NotifyStateChanged()

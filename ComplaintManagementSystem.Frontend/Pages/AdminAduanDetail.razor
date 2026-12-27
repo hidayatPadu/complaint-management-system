@@ -20,15 +20,6 @@
         <ApiAlert Message="@_successMessage" Variant="success" Title="Berjaya Dikemas Kini" />
     }
 
-    @if (_conflictDetected)
-    {
-        <div class="mb-3">
-            <button type="button" class="btn btn-warning" @onclick="LoadAsync">
-                Muat Semula Data Terkini
-            </button>
-        </div>
-    }
-
     @if (_isLoading)
     {
         <div class="cms-card text-center py-5">
@@ -91,7 +82,7 @@
                     {
                         <div class="mb-3">
                             <label class="form-label fw-semibold" for="admin-target-status">Status Baharu</label>
-                            <select id="admin-target-status" class="form-select" @bind="_selectedStatus" disabled="@_isUpdating">
+                            <select id="admin-target-status" class="form-select" @bind="_selectedStatus" disabled="@(_isUpdating || _conflictDetected)">
                                 @foreach (string nextStatus in allowedTransitions)
                                 {
                                     <option value="@nextStatus">@AduanStatusHelper.GetDisplayLabel(nextStatus)</option>
@@ -121,12 +112,21 @@
                                       @bind="_catatanAdmin"
                                       @bind:event="oninput"
                                       placeholder="@(AduanStatusHelper.RequiresCatatanAdmin(_selectedStatus) ? "Nyatakan sebab penolakan aduan..." : "Biarkan kosong untuk mengekalkan catatan sedia ada...")"
-                                      disabled="@_isUpdating"></textarea>
+                                      disabled="@(_isUpdating || _conflictDetected)"></textarea>
                         </div>
 
-                        <button type="button" class="btn btn-primary w-100" @onclick="UpdateStatusAsync" disabled="@_isUpdating">
-                            @(_isUpdating ? "Sedang mengemas kini..." : "Simpan Perubahan Status")
-                        </button>
+                        @if (_conflictDetected)
+                        {
+                            <button type="button" class="btn btn-warning w-100 fw-semibold" @onclick="LoadAsync" disabled="@_isLoading">
+                                Muat Semula Data Terkini
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-primary w-100" @onclick="UpdateStatusAsync" disabled="@_isUpdating">
+                                @(_isUpdating ? "Sedang mengemas kini..." : "Simpan Perubahan Status")
+                            </button>
+                        }
                     }
                 </div>
 
@@ -207,7 +207,7 @@
 
     private async Task UpdateStatusAsync()
     {
-        if (_aduan is null || string.IsNullOrWhiteSpace(_selectedStatus))
+        if (_aduan is null || _conflictDetected || string.IsNullOrWhiteSpace(_selectedStatus))
         {
             return;
         }

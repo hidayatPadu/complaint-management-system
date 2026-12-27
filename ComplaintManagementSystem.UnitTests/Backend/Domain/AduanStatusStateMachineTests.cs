@@ -15,8 +15,7 @@ public sealed class AduanStatusStateMachineTests
         StatusAduan currentStatus,
         StatusAduan targetStatus)
     {
-        string? error = AduanStatusStateMachine.ValidateTransition(currentStatus, targetStatus);
-        Assert.Null(error);
+        Assert.Null(AduanStatusStateMachine.ValidateTransition(currentStatus, targetStatus));
     }
 
     [Theory]
@@ -26,11 +25,15 @@ public sealed class AduanStatusStateMachineTests
     [InlineData(StatusAduan.DalamProses, StatusAduan.DalamProses)]
     [InlineData(StatusAduan.Selesai, StatusAduan.Baru)]
     [InlineData(StatusAduan.Selesai, StatusAduan.DalamProses)]
+    [InlineData(StatusAduan.Selesai, StatusAduan.Selesai)]
     [InlineData(StatusAduan.Selesai, StatusAduan.Ditolak)]
     [InlineData(StatusAduan.Ditolak, StatusAduan.Baru)]
     [InlineData(StatusAduan.Ditolak, StatusAduan.DalamProses)]
     [InlineData(StatusAduan.Ditolak, StatusAduan.Selesai)]
-    public void ValidateTransition_InvalidOrTerminalTransitions_ReturnError(
+    [InlineData(StatusAduan.Ditolak, StatusAduan.Ditolak)]
+    [InlineData((StatusAduan)99, StatusAduan.DalamProses)]
+    [InlineData(StatusAduan.Baru, (StatusAduan)99)]
+    public void ValidateTransition_InvalidTerminalOrUnknownTransitions_ReturnError(
         StatusAduan currentStatus,
         StatusAduan targetStatus)
     {
@@ -43,9 +46,9 @@ public sealed class AduanStatusStateMachineTests
     [InlineData(StatusAduan.Baru, false)]
     [InlineData(StatusAduan.DalamProses, false)]
     [InlineData(StatusAduan.Selesai, false)]
+    [InlineData((StatusAduan)99, false)]
     public void RequiresCatatanAdmin_OnlyTrueForDitolak(StatusAduan status, bool expected)
     {
         Assert.Equal(expected, AduanStatusStateMachine.RequiresCatatanAdmin(status));
     }
 }
-
